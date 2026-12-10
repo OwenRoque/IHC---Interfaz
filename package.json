@@ -1,0 +1,7 @@
+{
+  "name": "wayfinder-prototipo",
+  "version": "4.0.0",
+  "private": true,
+  "description": "Prototipo de nivel medio: búsqueda, ampliación y lectura de papers para tesistas (Wayfinder v4)",
+  "scripts": { "start": "node server.js" }
+}

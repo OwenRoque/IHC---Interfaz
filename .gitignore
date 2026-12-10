@@ -1,0 +1,34 @@
+# Entorno de Python: ver README
+eyetrack/.venv/
+__pycache__/
+*.pyc
+
+# Datos de participantes y resultados generados
+eyetrack/sesiones/
+eyetrack/informe/
+*.pkl
+
+context/
+
+# Config local y secretos
+.env
+.env.*
+
+# Claude Code y otras herramientas de IA (config, skills, MCP, memoria)
+.claude/
+.mcp.json
+CLAUDE.md
+CLAUDE.local.md
+.21st/
+.cursor/
+.agents/
+AGENTS.md
+skills/
+
+# Sistema y editores
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/
+node_modules/
