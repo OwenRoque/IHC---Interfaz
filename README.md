@@ -1,6 +1,6 @@
-# Wayfinder · prototipo de fidelidad media (v4)
+# Wayfinder - prototipo de fidelidad media (v4)
 
-Prototipo navegable de la propuesta v4 para tesistas (subtareas agrupadas). Usa **datos simulados**: los papers, textos, respuestas de la IA y cifras son de ejemplo y no deben citarse.
+Prototipo navegable de la propuesta para tesistas (subtareas agrupadas). Usa **datos simulados**: los papers, textos, respuestas de la IA y cifras son de ejemplo y no deben citarse.
 
 ## Cómo abrirlo
 
@@ -13,23 +13,19 @@ node server.js
 Luego abre http://localhost:5180. En Windows también basta con doble clic en `iniciar.bat`.
 Si no hay Node, `iniciar.bat` intenta con `python -m http.server 5180`.
 
-El botón ⟳ de la barra superior reinicia los datos de ejemplo. El estado se guarda en el navegador (localStorage) entre recargas.
+## Ultimos cambios
 
-## Qué cambió respecto de la v3
-
-La profesora observó que la v3 estaba **saturada** (7 pantallas, ~46 elementos) y que varias pantallas repetían las mismas subtareas del HTA. La v4 **agrupa subtareas**: tres pasos, uno por tarea del HTA, y cuatro componentes que se ven y funcionan igual en todos.
+Se busco reducir la sobrecarga cognitiva, condensando la mayor cantidad de subtareas relacionadas en menos interfaces/elementos de interfaz.
 
 | v3 | v4 |
 |---|---|
 | Inicio + Búsqueda | **1 · Buscar** |
-| Mapa + Árbol | **2 · Explorar** (el Árbol pasa a ser la franja de *Semillas*) |
+| Mapa + Árbol | **2 · Explorar** |
 | Lectura (Ficha + Tabla) + Selección | **3 · Evaluar** |
 | Historial, contadores, recorrido | Panel **Avance** (barra superior) |
 | Avisos del asesor en Inicio y Selección | Panel **Asesor** (barra superior) |
 
-Las rutas de la v3 (`#/inicio`, `#/mapa`, `#/lectura`…) siguen funcionando y llevan al paso que las reemplaza. Los archivos de Árbol y Selección quedan en `_v3/` solo como referencia.
-
-## Pasos
+<!-- ## Pasos
 
 | Paso | Qué permite | Subtareas del HTA |
 |---|---|---|
@@ -46,11 +42,12 @@ Las rutas de la v3 (`#/inicio`, `#/mapa`, `#/lectura`…) siguen funcionando y l
 | **Avance** | Botón con el embudo (encontrados › guardados › incluidos) en la barra | Embudo, motivos de descarte, bitácora de búsquedas y semillas, papers sin texto (pedir al autor), aviso de trabajos nuevos, CSV |
 | **Asesor** | Botón *Asesor* en la barra (número = respuestas nuevas) | Enviar alcance y dudosos, ver qué espera respuesta, aplicar o ignorar lo que respondió, historial |
 
-En la demo, la respuesta del asesor llega sola unos 5 segundos después de enviar.
+En la demo, la respuesta del asesor llega sola unos 5 segundos después de enviar. -->
 
-## Eye tracking (atención visual)
+## Eye tracking
 
-El eye tracking se activa y calibra **fuera de la interfaz**, con [EyeTrax](https://github.com/ck-zhang/EyeTrax) (Python, MediaPipe y webcam). La app no muestra nada; solo, si se abre con `?rec=<sesión>`, registra en segundo plano qué zonas había en pantalla, la vista activa y los clics (`js/rec.js` → `POST /rec` → `eyetrack/sesiones/<sesión>/ui.jsonl`). Sin ese parámetro no se carga nada.
+El eye tracking se activa y calibra **fuera de la interfaz**, con [EyeTrax](https://github.com/ck-zhang/EyeTrax). 
+<!-- La app no muestra nada; solo, si se abre con `?rec=<sesión>`, registra en segundo plano qué zonas había en pantalla, la vista activa y los clics (`js/rec.js` → `POST /rec` → `eyetrack/sesiones/<sesión>/ui.jsonl`). Sin ese parámetro no se carga nada. -->
 
 **Preparar una vez** (Windows, Python 3.13):
 
@@ -93,34 +90,3 @@ Genera `eyetrack/informe/informe.html` y CSV:
 - **Zonas frías**: estuvieron en pantalla y menos de la mitad de los participantes las miró.
 - **Transiciones** entre zonas.
 - **Mapas de calor** sobre las capturas reales y **temperatura de zonas** (de azul a rojo; con línea discontinua las que nadie miró).
-
-Las fijaciones se detectan con I-DT (dispersión ≤ 1,5° ≈ 60 px, ≥ 100 ms; `--disp`, `--dur`, `--px-por-grado`). Las zonas salen del DOM (`js/eyetracking/aoi.js`); para nombrar una zona a mano basta con `data-aoi="Nombre"` o `data-aoi-el="Nombre"`.
-
-Los datos quedan en `eyetrack/sesiones/` y no salen del equipo. El módulo anterior con WebGazer (`js/eyetracking/`, `vendor/webgazer.js`) sigue en el proyecto, pero ya no se carga.
-
-## Estructura
-
-```
-server.js            servidor estático (puerto 5180, variable PORT)
-index.html
-css/styles.css       paleta tomada del logo (violetas #3E2A9E · #7E6BE0 · #B9ACF2)
-css/v4.css           estilos de la v4 (pasos, paneles, control de decisión, lista de Evaluar)
-img/wayfinder-logo.svg
-js/main.js           enrutador (#/buscar · #/explorar · #/evaluar) y barra superior con Avance y Asesor
-js/shared.js         componentes compartidos: decisión, ficha resumida, Avance, Asesor
-js/query.js          modelo de la consulta (bloques, interpretación IA, estimación)
-js/store.js          estado global + selectores
-js/data.js           datos simulados
-js/canvas.js         lienzo: pan, zoom al cursor, arrastre de nodos, animaciones
-js/ui.js             utilidades (avisos, descargas, resaltado)
-js/views/buscar.js   paso 1 (une inicio.js = consulta y busqueda.js = resultados)
-js/views/explorar.js paso 2
-js/views/evaluar.js  paso 3
-js/rec.js            registro invisible de pantalla para el eye tracking (solo con ?rec=)
-js/eyetracking/aoi.js zonas de interés a partir del DOM (las usa rec.js)
-eyetrack/track.py    calibración y grabación con EyeTrax (webcam)
-eyetrack/analyze.py  fijaciones, métricas por zona, mapas de calor, zonas frías → eyetrack/informe/
-eyetrack/sesiones/   datos de cada sesión (gaze.csv, ui.jsonl, shots/, meta.json)
-
-sin uso: js/eyetracking/ (resto), css/eyetracking.css, vendor/webgazer.js (módulo anterior con WebGazer)
-```
