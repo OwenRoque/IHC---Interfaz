@@ -83,10 +83,15 @@ Para una buena calibración: luz de frente (no una ventana detrás), cámara a l
 .venv\Scripts\python analyze.py
 ```
 
-Genera `eyetrack/informe/informe.html` y CSV:
+Genera `eyetrack/informe/index.html` (se abre con doble clic, sin servidor) y dos CSV (`fijaciones.csv`, `tiempo_por_zona.csv`). El informe tiene dos partes:
 
-- **Resumen por sesión**: duración, frecuencia, % de muestras válidas, error de calibración, fijaciones, fijación y sacada medias, **coeficiente K** focal/ambiental (Krejtz et al., 2016) y **dispersión de la atención** (entropía normalizada).
-- **Zonas (AOI)** por vista y por elemento: **TTFF** (tiempo hasta la primera mirada desde que se entra a la vista), tiempo de mirada, % de la vista, fijaciones, fijación media, visitas y revisitas; agregado entre participantes.
-- **Zonas frías**: estuvieron en pantalla y menos de la mitad de los participantes las miró.
-- **Transiciones** entre zonas.
-- **Mapas de calor** sobre las capturas reales y **temperatura de zonas** (de azul a rojo; con línea discontinua las que nadie miró).
+- **Mapa de calor** por paso (Buscar, Explorar, Evaluar) sobre la captura que más tiempo estuvo en pantalla. Suma **toda la mirada** del paso, ponderada por tiempo, no solo las fijaciones, así que no hace falta quedarse quieto para que una zona se marque. Con *Suavizado* e *Intensidad* se ajusta; con varias sesiones se puede ver el agregado.
+- **Recorrido de la mirada**: fijaciones numeradas en orden y unidas por líneas sobre la captura de cada momento, con reproducción (1×–8×), barra de tiempo y rastro de 5 s, 15 s o todo el paso. Debajo, una **línea de tiempo por zona** sincronizada: clic para saltar a ese momento.
+
+Las fijaciones usan umbrales para webcam (`--disp 2.5` grados ≈ 100 px, `--dur 100` ms). El informe es una app React con [Astryx](https://www.npmjs.com/package/@astryxdesign/core) ya compilada en `eyetrack/informe-app/dist`; solo hay que recompilarla si se cambia su código:
+
+```
+cd eyetrack/informe-app
+npm install
+npm run build
+```

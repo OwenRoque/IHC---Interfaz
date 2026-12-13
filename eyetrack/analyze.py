@@ -1,38 +1,34 @@
-"""Análisis de las sesiones de eye tracking de Wayfinder.
+"""Informe de eye tracking de Wayfinder: mapa de calor y recorrido de la mirada en el tiempo.
 
-Cruza la mirada (gaze.csv, de track.py) con lo que había en pantalla (ui.jsonl, del registro de la app)
-y produce métricas por zona (AOI), mapas de calor sobre capturas reales y zonas frías.
+Cruza la mirada (gaze.csv, de track.py) con lo que había en pantalla (ui.jsonl, del registro de la app,
+y shots/, las capturas) y genera un informe interactivo en ./informe/index.html (React + Astryx,
+compilado en informe-app/dist). El informe se abre con doble clic, sin servidor, y la carpeta
+./informe se puede compartir completa.
 
 Uso:
-    python analyze.py                       # todas las sesiones de ./sesiones
-    python analyze.py sesiones/P01_T1 ...   # solo esas
-    python analyze.py --disp 1.5 --dur 100  # parámetros de fijación (grados aprox. / ms)
+    python analyze.py                        # todas las sesiones de ./sesiones
+    python analyze.py sesiones/P01_T1 ...    # solo esas
+    python analyze.py --disp 2.5 --dur 100   # fijaciones: dispersión (grados aprox.) y duración mínima (ms)
 
-Salida en ./informe/: informe.html, resumen.csv, aois.csv, transiciones.csv, zonas_frias.csv y PNG.
+Además del informe deja dos CSV por si se necesitan: fijaciones.csv y tiempo_por_zona.csv.
 """
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import math
+import shutil
+from datetime import datetime
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pandas as pd
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
-from scipy.ndimage import gaussian_filter  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-VIEW_LABEL = {"buscar": "1 · Buscar", "explorar": "2 · Explorar", "evaluar": "3 · Evaluar",
-              "evaluar-tabla": "3 · Evaluar · Comparar"}
-HEAT = LinearSegmentedColormap.from_list("heat", [(0, (0.15, 0.35, 0.9, 0)), (0.25, (0.15, 0.55, 0.95, .45)),
-                                                  (0.5, (0.3, 0.8, 0.4, .6)), (0.75, (1, 0.8, 0.1, .75)),
-                                                  (1, (0.85, 0.1, 0.05, .85))])
-TEMP = LinearSegmentedColormap.from_list("temp", ["#2f6fdf", "#9cc3f5", "#f3e3a0", "#f28b3c", "#c8281e"])
+APP_DIST = HERE / "informe-app" / "dist"
+VIEW_LABEL = {"buscar": "Buscar", "explorar": "Explorar", "evaluar": "Evaluar", "evaluar-tabla": "Evaluar · Comparar"}
+VIEW_ORDER = ["buscar", "explorar", "evaluar", "evaluar-tabla"]
 
 
 # ---------------------------------------------------------------- carga
@@ -42,7 +38,7 @@ def load_session(d: Path) -> dict | None:
         print(f"  · {d.name}: falta {'gaze.csv' if not gz.exists() else 'ui.jsonl'}, se omite")
         return None
     gaze = pd.read_csv(gz)
-    events = [json.loads(l) for l in ui.read_text(encoding="utf-8").splitlines() if l.strip()]
+    events = sorted((json.loads(l) for l in ui.read_text(encoding="utf-8").splitlines() if l.strip()), key=lambda e: e["t"])
     meta = json.loads((d / "meta.json").read_text(encoding="utf-8")) if (d / "meta.json").exists() else {}
     shots = pd.read_csv(d / "shots.csv") if (d / "shots.csv").exists() else pd.DataFrame(columns=["t", "file"])
     return {"id": d.name, "dir": d, "gaze": gaze, "events": events, "meta": meta, "shots": shots}
@@ -72,10 +68,27 @@ def window_frames(events: list[dict]) -> pd.DataFrame:
 
 
 def layouts(events: list[dict]) -> list[dict]:
-    return sorted((e for e in events if e["type"] == "layout"), key=lambda e: e["t"])
+    return [e for e in events if e["type"] == "layout"]
 
 
-# ---------------------------------------------------------------- fijaciones (I-DT)
+def view_changes(events: list[dict]) -> tuple[np.ndarray, list[str]]:
+    """Momentos en que cambia la vista de la app (eventos view y layout)."""
+    ts, vs = [], []
+    for e in events:
+        v = e.get("view") if e["type"] in ("view", "layout") else None
+        if v and (not vs or vs[-1] != v):
+            ts.append(e["t"]); vs.append(v)
+    return np.array(ts, dtype=float), vs
+
+
+def view_at(ts: np.ndarray, vs: list[str], t: np.ndarray) -> list[str]:
+    if not vs:
+        return ["buscar"] * len(t)
+    idx = np.clip(np.searchsorted(ts, t, side="right") - 1, 0, len(vs) - 1)
+    return [vs[i] for i in idx]
+
+
+# ---------------------------------------------------------------- fijaciones (I-DT, ajustado a webcam)
 def idt(t: np.ndarray, x: np.ndarray, y: np.ndarray, max_disp: float, min_dur: float) -> pd.DataFrame:
     """I-DT (Salvucci & Goldberg, 2000): ventana mínima de min_dur ms con dispersión ≤ max_disp px."""
     out, i, n = [], 0, len(t)
@@ -89,14 +102,30 @@ def idt(t: np.ndarray, x: np.ndarray, y: np.ndarray, max_disp: float, min_dur: f
         if disp <= max_disp:
             while j + 1 < n:
                 xs, ys = x[i:j + 2], y[i:j + 2]
-                if (xs.max() - xs.min()) + (ys.max() - ys.min()) > max_disp or t[j + 1] - t[j] > 150:
+                if (xs.max() - xs.min()) + (ys.max() - ys.min()) > max_disp or t[j + 1] - t[j] > 250:
                     break
                 j += 1
-            out.append((t[i], t[j], t[j] - t[i], x[i:j + 1].mean(), y[i:j + 1].mean()))
+            out.append([t[i], t[j], t[j] - t[i], x[i:j + 1].mean(), y[i:j + 1].mean()])
             i = j + 1
         else:
             i += 1
     return pd.DataFrame(out, columns=["start", "end", "dur", "sx", "sy"])
+
+
+def merge_close(fx: pd.DataFrame, max_dist: float, max_gap: float) -> pd.DataFrame:
+    """Une fijaciones seguidas muy próximas: con webcam el ruido parte una misma fijación en varias."""
+    if len(fx) < 2:
+        return fx
+    rows = [fx.iloc[0].to_dict()]
+    for _, f in fx.iloc[1:].iterrows():
+        p = rows[-1]
+        if f.start - p["end"] <= max_gap and math.hypot(f.sx - p["sx"], f.sy - p["sy"]) <= max_dist:
+            w1, w2 = max(p["dur"], 1), max(f.dur, 1)
+            p.update(end=f.end, dur=f.end - p["start"], sx=(p["sx"] * w1 + f.sx * w2) / (w1 + w2),
+                     sy=(p["sy"] * w1 + f.sy * w2) / (w1 + w2))
+        else:
+            rows.append(f.to_dict())
+    return pd.DataFrame(rows)
 
 
 # ---------------------------------------------------------------- asignación a zonas
@@ -110,251 +139,158 @@ def smallest_hit(rects: list[dict], px: float, py: float, iw: float, ih: float) 
     return best
 
 
-def aoi_name(key: str | None) -> str:
-    return key.split("|", 2)[2] if key else "Fuera de las zonas"
+def aoi_name(key) -> str:
+    return key.split("|", 2)[2] if isinstance(key, str) and key else "Fuera de las zonas"
 
 
-def map_fixations(fx: pd.DataFrame, wf: pd.DataFrame, lays: list[dict]) -> pd.DataFrame:
-    if fx.empty or not lays:
-        return fx.assign(view=None, px=np.nan, py=np.nan, zone=None, elem=None)
-    lt = np.array([l["t"] for l in lays])
-    wt = wf["t"].to_numpy()
-    views, pxs, pys, zones, elems = [], [], [], [], []
+def map_zones(fx: pd.DataFrame, wf: pd.DataFrame, lays: list[dict]) -> list[str | None]:
+    if fx.empty or not lays or wf.empty:
+        return [None] * len(fx)
+    lt = np.array([l["t"] for l in lays]); wt = wf["t"].to_numpy()
+    zones = []
     for _, f in fx.iterrows():
-        li = max(0, np.searchsorted(lt, f.start, side="right") - 1)
-        wi = max(0, np.searchsorted(wt, f.start, side="right") - 1)
-        L, W = lays[li], wf.iloc[wi]
+        L = lays[max(0, np.searchsorted(lt, f.start, side="right") - 1)]
+        W = wf.iloc[max(0, np.searchsorted(wt, f.start, side="right") - 1)]
         dpr = W.dpr or 1
         px, py = f.sx / dpr - W.ox, f.sy / dpr - W.oy  # pantalla (px físicos) → página (px CSS)
         iw, ih = L["win"]["innerW"], L["win"]["innerH"]
-        inside = 0 <= px <= iw and 0 <= py <= ih
-        views.append(L["view"]); pxs.append(px); pys.append(py)
-        zones.append(smallest_hit(L["z"], px, py, iw, ih) if inside else None)
-        elems.append(smallest_hit(L["e"], px, py, iw, ih) if inside else None)
-    return fx.assign(view=views, px=pxs, py=pys, zone=zones, elem=elems)
+        zones.append(smallest_hit(L["z"], px, py, iw, ih) if 0 <= px <= iw and 0 <= py <= ih else None)
+    return zones
 
 
-# ---------------------------------------------------------------- métricas
-def k_coefficient(fx: pd.DataFrame) -> float:
-    """Coeficiente K (Krejtz et al., 2016): > 0 atención focal, < 0 ambiental (exploración)."""
-    if len(fx) < 3:
-        return float("nan")
-    d = fx["dur"].to_numpy()[:-1]
-    a = np.hypot(np.diff(fx["sx"]), np.diff(fx["sy"]))
-    if d.std() == 0 or a.std() == 0:
-        return float("nan")
-    return float(np.mean((d - d.mean()) / d.std() - (a - a.mean()) / a.std()))
+# ---------------------------------------------------------------- capturas
+def copy_shot(src: Path, dst: Path, max_w: int = 1600) -> bool:
+    img = cv2.imread(str(src))
+    if img is None:
+        return False
+    h, w = img.shape[:2]
+    if w > max_w:
+        img = cv2.resize(img, (max_w, round(h * max_w / w)), interpolation=cv2.INTER_AREA)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    return bool(cv2.imwrite(str(dst), img, [cv2.IMWRITE_JPEG_QUALITY, 82]))
 
 
-def entropy(counts: pd.Series) -> float:
-    p = counts[counts > 0] / counts.sum()
-    return float(-(p * np.log2(p)).sum() / math.log2(len(p))) if len(p) > 1 else 0.0
+# ---------------------------------------------------------------- una sesión → datos del informe
+def build_session(s: dict, out: Path, max_disp: float, min_dur: float) -> tuple[dict, pd.DataFrame]:
+    g = s["gaze"]
+    sw, sh = s["meta"].get("pantalla_px") or [1920, 1080]
+    valid = g[(g["valid"] == 1) & g["x"].notna()].copy()
+    t0 = float(g["t"].min()); t_end = float(g["t"].max())
+    vts, vvs = view_changes(s["events"])
 
+    # muestras válidas dentro de la pantalla (el mapa de calor usa todas, ponderadas por su duración)
+    valid = valid[(valid.x >= 0) & (valid.x < sw) & (valid.y >= 0) & (valid.y < sh)]
+    valid["view"] = view_at(vts, vvs, valid["t"].to_numpy(float))
 
-def aoi_metrics(fx: pd.DataFrame, lays: list[dict], level: str) -> pd.DataFrame:
-    """Por vista y zona: TTFF desde que se entra a la vista, tiempo de mirada, fijaciones, visitas."""
-    col = "zone" if level == "z" else "elem"
-    rows = []
-    entry = {}
-    for l in lays:  # primera vez que se ve cada vista
-        entry.setdefault(l["view"], l["t"])
-    for view, g in fx.groupby("view"):
-        view_time = g["dur"].sum()
-        seq = g[col].fillna("—").tolist()
-        visits = pd.Series([k for i, k in enumerate(seq) if i == 0 or seq[i - 1] != k]).value_counts()
-        for key, h in g.groupby(col):
-            rows.append({
-                "vista": VIEW_LABEL.get(view, view), "zona": aoi_name(key),
-                "ttff_s": round((h["start"].min() - entry.get(view, h["start"].min())) / 1000, 2),
-                "mirada_s": round(h["dur"].sum() / 1000, 2),
-                "pct_vista": round(100 * h["dur"].sum() / view_time, 1) if view_time else 0,
-                "fijaciones": len(h), "fij_media_ms": round(h["dur"].mean()),
-                "visitas": int(visits.get(key, 0)), "revisitas": max(0, int(visits.get(key, 0)) - 1),
-            })
-    return pd.DataFrame(rows)
+    # fijaciones
+    fx = idt(valid["t"].to_numpy(float), valid["x"].to_numpy(float), valid["y"].to_numpy(float), max_disp, min_dur)
+    fx = merge_close(fx, max_dist=max_disp * 0.6, max_gap=150)
+    fx["view"] = view_at(vts, vvs, fx["start"].to_numpy(float)) if len(fx) else []
+    fx["zone"] = map_zones(fx, window_frames(s["events"]), layouts(s["events"]))
 
+    # vistas, en el orden en que se visitaron
+    views = [v for v in dict.fromkeys(vvs or ["buscar"])]
+    vidx = {v: i for i, v in enumerate(views)}
+    dts = np.diff(valid["t"].to_numpy(float), append=valid["t"].iloc[-1] if len(valid) else 0).clip(0, 150)
+    secs = {v: float(dts[(valid["view"] == v).to_numpy()].sum()) / 1000 for v in views}
 
-def visible_aois(lays: list[dict]) -> pd.DataFrame:
-    """Todas las zonas que estuvieron en pantalla (para encontrar las que nadie miró)."""
-    seen = {(l["view"], r["k"]) for l in lays for r in l["z"]}
-    return pd.DataFrame([{"vista": VIEW_LABEL.get(v, v), "zona": aoi_name(k)} for v, k in seen])
+    # segmentos de vista
+    segs = []
+    for i, (t, v) in enumerate(zip(vts, vvs)):
+        a = max(t, t0); b = vts[i + 1] if i + 1 < len(vts) else t_end
+        if b > a:
+            segs.append({"vista": vidx[v], "t0": int(a - t0), "t1": int(b - t0)})
 
+    # capturas: copia a informe/capturas/<sesión>/ y elige como fondo de cada vista la que más tiempo estuvo
+    shots = s["shots"].sort_values("t").reset_index(drop=True)
+    caps, best = [], {}
+    for i, r in shots.iterrows():
+        end = shots["t"].iloc[i + 1] if i + 1 < len(shots) else t_end
+        if end < t0:
+            continue
+        rel = f"capturas/{s['id']}/{int(r.t)}.jpg"
+        if not copy_shot(s["dir"] / r.file, out / rel):
+            continue
+        v = view_at(vts, vvs, np.array([r.t], float))[0]
+        caps.append({"t": int(max(r.t, t0) - t0), "src": rel, "vista": vidx.get(v, 0)})
+        dur = min(end, t_end) - max(r.t, t0)
+        if dur > best.get(v, (None, -1))[1]:
+            best[v] = (rel, dur)
 
-def transitions(fx: pd.DataFrame) -> pd.DataFrame:
-    rows = []
-    for view, g in fx.dropna(subset=["zone"]).groupby("view"):
-        z = g["zone"].map(aoi_name).tolist()
-        for a, b in zip(z, z[1:]):
-            if a != b:
-                rows.append({"vista": VIEW_LABEL.get(view, view), "desde": a, "hacia": b})
-    if not rows:
-        return pd.DataFrame(columns=["vista", "desde", "hacia", "n"])
-    return pd.DataFrame(rows).value_counts().rename("n").reset_index()
+    # una fila por (paso, zona): "Barra superior" o "Fuera de las zonas" de Buscar y de Evaluar son filas distintas
+    zkey = [(vidx.get(v, 0), aoi_name(z)) for v, z in zip(fx["view"], fx["zone"])] if len(fx) else []
+    zones = list(dict.fromkeys(zkey))
+    zidx = {z: i for i, z in enumerate(zones)}
 
-
-# ---------------------------------------------------------------- imágenes
-def heatmap_on_shot(shot: Path, fx: pd.DataFrame, out: Path, title: str, sigma_px: float) -> None:
-    img = plt.imread(shot)
-    H, W = img.shape[:2]
-    grid = np.zeros((H // 4 + 1, W // 4 + 1))
-    for _, f in fx.iterrows():
-        gx, gy = int(f.sx // 4), int(f.sy // 4)
-        if 0 <= gx < grid.shape[1] and 0 <= gy < grid.shape[0]:
-            grid[gy, gx] += f.dur
-    grid = gaussian_filter(grid, sigma_px / 4)
-    if grid.max() > 0:
-        grid /= grid.max()
-    fig = plt.figure(figsize=(W / 160, H / 160), dpi=160)
-    ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off")
-    ax.imshow(img); ax.imshow(grid, cmap=HEAT, extent=(0, W, H, 0), interpolation="bilinear")
-    ax.text(16, H - 20, title, color="white", fontsize=11, bbox=dict(facecolor="#1c1b19", alpha=.75, edgecolor="none", pad=6))
-    fig.savefig(out); plt.close(fig)
-
-
-def aoi_temperature(shot: Path, layout: dict, wf_row, dwell: dict[str, float], out: Path, title: str) -> None:
-    """Zonas pintadas de frío (azul, poca mirada) a caliente (rojo); sin color = nadie la miró."""
-    img = plt.imread(shot)
-    H, W = img.shape[:2]
-    dpr, ox, oy = wf_row.dpr or 1, wf_row.ox, wf_row.oy
-    iw, ih = layout["win"]["innerW"], layout["win"]["innerH"]
-    top = max(dwell.values()) if dwell else 1
-    fig = plt.figure(figsize=(W / 160, H / 160), dpi=160)
-    ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off"); ax.imshow(img)
-    for r in sorted(layout["z"], key=lambda r: -r["b"][2] * r["b"][3]):
-        x, y, w, h = r["b"]
-        X, Y = (x * iw + ox) * dpr, (y * ih + oy) * dpr
-        v = dwell.get(r["k"], 0)
-        if v > 0:
-            ax.add_patch(plt.Rectangle((X, Y), w * iw * dpr, h * ih * dpr, color=TEMP(v / top), alpha=.38, lw=0))
-        ax.add_patch(plt.Rectangle((X, Y), w * iw * dpr, h * ih * dpr, fill=False, ec="#1c1b19", lw=.6, ls="--" if v == 0 else "-"))
-        ax.text(X + 6, Y + 18, f"{aoi_name(r['k'])}  {100 * v / sum(dwell.values()):.0f}%" if v else f"{aoi_name(r['k'])}  · fría",
-                fontsize=7, color="#1c1b19", bbox=dict(facecolor="white", alpha=.8, edgecolor="none", pad=2))
-    ax.text(16, H - 20, title, color="white", fontsize=11, bbox=dict(facecolor="#1c1b19", alpha=.75, edgecolor="none", pad=6))
-    fig.savefig(out); plt.close(fig)
-
-
-# ---------------------------------------------------------------- informe
-def table_html(df: pd.DataFrame, n: int = 40) -> str:
-    return df.head(n).to_html(index=False, border=0, classes="t") if not df.empty else "<p class='m'>Sin datos.</p>"
+    data = {
+        "id": s["id"],
+        "participante": s["meta"].get("participante", s["id"]),
+        "tarea": s["meta"].get("tarea", ""),
+        "fuente": s["meta"].get("fuente", ""),
+        "pantalla": [int(sw), int(sh)],
+        "duracion": int(t_end - t0),
+        "vistas": [{"clave": v, "nombre": VIEW_LABEL.get(v, v), "segundos": round(secs[v], 1),
+                    "fondo": best.get(v, (None,))[0]} for v in views],
+        "segmentos": segs,
+        "capturas": caps,
+        # [t ms, x, y, vista] en px de pantalla
+        "muestras": [[int(t - t0), int(x), int(y), vidx.get(v, 0)]
+                     for t, x, y, v in zip(valid["t"], valid["x"], valid["y"], valid["view"])],
+        # [inicio ms, duración ms, x, y, zona, vista]
+        "fijaciones": [[int(f.start - t0), int(f.dur), int(f.sx), int(f.sy), zidx[k], k[0]]
+                       for k, f in zip(zkey, fx.itertuples())],
+        "zonas": [{"nombre": name, "vista": vi} for vi, name in zones],
+    }
+    fx_out = fx.assign(sesion=s["id"], zona=[aoi_name(z) for z in fx["zone"]],
+                       vista=[VIEW_LABEL.get(v, v) for v in fx["view"]], inicio_s=(fx["start"] - t0) / 1000)
+    return data, fx_out
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sesiones", nargs="*", type=Path)
-    ap.add_argument("--disp", type=float, default=1.5, help="dispersión máxima de una fijación, en grados aprox. (def. 1.5)")
+    ap.add_argument("--disp", type=float, default=2.5, help="dispersión máxima de una fijación, en grados aprox. (def. 2.5, webcam)")
     ap.add_argument("--dur", type=float, default=100, help="duración mínima de una fijación en ms (def. 100)")
-    ap.add_argument("--px-por-grado", type=float, default=40, help="px físicos por grado visual a ~60 cm (def. 40)")
+    ap.add_argument("--px-por-grado", type=float, default=40, help="px por grado visual a ~60 cm (def. 40)")
     ap.add_argument("--salida", type=Path, default=HERE / "informe")
     a = ap.parse_args()
 
+    if not (APP_DIST / "index.html").exists():
+        raise SystemExit(f"Falta la app del informe compilada en {APP_DIST}. En eyetrack/informe-app: npm install && npm run build")
     dirs = a.sesiones or sorted(p for p in (HERE / "sesiones").glob("*") if p.is_dir())
-    out = a.salida; out.mkdir(parents=True, exist_ok=True)
-    all_fx, summary, aoi_rows, elem_rows, seen_rows, trans_rows, imgs = [], [], [], [], [], [], []
-    max_disp = a.disp * a.px_por_grado
+    out = a.salida
+    if (out / "capturas").exists():
+        shutil.rmtree(out / "capturas")
+    out.mkdir(parents=True, exist_ok=True)
 
+    sessions, fixes = [], []
     for d in dirs:
         s = load_session(Path(d))
         if not s:
             continue
-        g = s["gaze"]
-        valid = g[(g["valid"] == 1) & g["x"].notna()]
-        fx = idt(valid["t"].to_numpy(float), valid["x"].to_numpy(float), valid["y"].to_numpy(float), max_disp, a.dur)
-        lays, wf = layouts(s["events"]), window_frames(s["events"])
-        fx = map_fixations(fx, wf, lays)
-        fx["sesion"] = s["id"]
-        all_fx.append(fx)
-        dur_s = (g["t"].max() - g["t"].min()) / 1000 if len(g) else 0
-        sacc = np.hypot(np.diff(fx["sx"]), np.diff(fx["sy"])) if len(fx) > 1 else np.array([np.nan])
-        z_counts = fx.dropna(subset=["zone"]).groupby("zone")["dur"].sum()
-        summary.append({
-            "sesion": s["id"], "participante": s["meta"].get("participante", ""), "tarea": s["meta"].get("tarea", ""),
-            "fuente": s["meta"].get("fuente", ""), "error_calib_px": s["meta"].get("error_validacion_px", ""),
-            "duracion_s": round(dur_s, 1), "muestras_hz": round(len(g) / dur_s, 1) if dur_s else 0,
-            "validas_pct": round(100 * len(valid) / len(g), 1) if len(g) else 0,
-            "fijaciones": len(fx), "fij_media_ms": round(fx["dur"].mean()) if len(fx) else 0,
-            "sacada_media_px": round(float(np.nanmean(sacc))) if len(fx) > 1 else 0,
-            "en_pagina_pct": round(100 * fx["zone"].notna().mean(), 1) if len(fx) else 0,
-            "K_focal_ambiental": round(k_coefficient(fx), 2), "entropia_zonas": round(entropy(z_counts), 2),
-        })
-        for level, bucket in (("z", aoi_rows), ("e", elem_rows)):
-            m = aoi_metrics(fx, lays, level)
-            if not m.empty:
-                bucket.append(m.assign(sesion=s["id"]))
-        seen_rows.append(visible_aois(lays).assign(sesion=s["id"]))
-        tr = transitions(fx)
-        if not tr.empty:
-            trans_rows.append(tr.assign(sesion=s["id"]))
+        data, fx = build_session(s, out, a.disp * a.px_por_grado, a.dur)
+        sessions.append(data); fixes.append(fx)
+        print(f"  · {s['id']}: {len(data['muestras'])} muestras, {len(data['fijaciones'])} fijaciones, {len(data['capturas'])} capturas")
+    if not sessions:
+        raise SystemExit("No hay sesiones con gaze.csv y ui.jsonl.")
 
-        # imágenes: por cada captura, las fijaciones ocurridas mientras estaba en pantalla
-        if not s["shots"].empty:
-            st = s["shots"].sort_values("t").reset_index(drop=True)
-            ends = list(st["t"][1:]) + [math.inf]
-            ranked = []
-            for i, row in st.iterrows():
-                part = fx[(fx["start"] >= row.t) & (fx["start"] < ends[i])]
-                if len(part) >= 3 and (s["dir"] / row.file).exists():
-                    ranked.append((part["dur"].sum(), i, row, part))
-            for _, i, row, part in sorted(ranked, key=lambda r: -r[0])[:6]:
-                view = part["view"].mode().iat[0] if part["view"].notna().any() else "?"
-                title = f"{s['id']} · {VIEW_LABEL.get(view, view)} · {part['dur'].sum() / 1000:.1f} s"
-                hp = out / f"calor_{s['id']}_{i:02d}.png"
-                heatmap_on_shot(s["dir"] / row.file, part, hp, title, sigma_px=a.px_por_grado)
-                li = max(0, np.searchsorted([l["t"] for l in lays], row.t, side="right") - 1)
-                wi = max(0, np.searchsorted(wf["t"].to_numpy(), row.t, side="right") - 1)
-                tp = out / f"zonas_{s['id']}_{i:02d}.png"
-                dwell = part.dropna(subset=["zone"]).groupby("zone")["dur"].sum().to_dict()
-                aoi_temperature(s["dir"] / row.file, lays[li], wf.iloc[wi], dwell, tp, title + " · zonas")
-                imgs.append((title, hp.name, tp.name))
-        print(f"  · {s['id']}: {len(fx)} fijaciones, {summary[-1]['validas_pct']} % de muestras válidas")
+    payload = {"generado": datetime.now().strftime("%Y-%m-%d %H:%M"),
+               "parametros": {"dispersion_px": round(a.disp * a.px_por_grado), "duracion_min_ms": a.dur},
+               "sesiones": sessions}
+    (out / "datos.js").write_text("window.__INFORME__ = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n",
+                                  encoding="utf-8")
+    for f in APP_DIST.rglob("*"):
+        if f.is_file():
+            (out / f.relative_to(APP_DIST)).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, out / f.relative_to(APP_DIST))
 
-    if not summary:
-        print("No hay sesiones con gaze.csv y ui.jsonl."); return
-
-    res = pd.DataFrame(summary)
-    aois = pd.concat(aoi_rows, ignore_index=True) if aoi_rows else pd.DataFrame()
-    elems = pd.concat(elem_rows, ignore_index=True) if elem_rows else pd.DataFrame()
-    trans = pd.concat(trans_rows, ignore_index=True) if trans_rows else pd.DataFrame()
-    seen = pd.concat(seen_rows, ignore_index=True).drop_duplicates()
-    n_ses = res["sesion"].nunique()
-
-    # agregado entre sesiones y zonas frías (visibles pero miradas por pocos)
-    agg = pd.DataFrame()
-    if not aois.empty:
-        agg = (aois.groupby(["vista", "zona"]).agg(sesiones=("sesion", "nunique"), mirada_s=("mirada_s", "sum"),
-                                                     pct_vista_medio=("pct_vista", "mean"), ttff_mediana_s=("ttff_s", "median"),
-                                                     fijaciones=("fijaciones", "sum"), revisitas=("revisitas", "sum"))
-               .reset_index().sort_values(["vista", "mirada_s"], ascending=[True, False]))
-        agg["pct_vista_medio"] = agg["pct_vista_medio"].round(1)
-    shown = seen.groupby(["vista", "zona"])["sesion"].nunique().rename("visible_en").reset_index()
-    looked = aois.groupby(["vista", "zona"])["sesion"].nunique().rename("miraron").reset_index() if not aois.empty else pd.DataFrame(columns=["vista", "zona", "miraron"])
-    cold = shown.merge(looked, how="left").fillna({"miraron": 0})
-    cold["pct_la_miro"] = (100 * cold["miraron"] / cold["visible_en"]).round(0)
-    cold = cold[cold["pct_la_miro"] < 50].sort_values(["pct_la_miro", "vista"])
-
-    res.to_csv(out / "resumen.csv", index=False, encoding="utf-8-sig")
-    aois.to_csv(out / "aois.csv", index=False, encoding="utf-8-sig")
-    elems.to_csv(out / "elementos.csv", index=False, encoding="utf-8-sig")
-    agg.to_csv(out / "aois_agregado.csv", index=False, encoding="utf-8-sig")
-    trans.to_csv(out / "transiciones.csv", index=False, encoding="utf-8-sig")
-    cold.to_csv(out / "zonas_frias.csv", index=False, encoding="utf-8-sig")
-    pd.concat(all_fx, ignore_index=True).to_csv(out / "fijaciones.csv", index=False, encoding="utf-8-sig")
-
-    css = """body{font:14px/1.5 Inter,system-ui,sans-serif;color:#1c1b19;background:#f6f5f2;margin:0;padding:32px;max-width:1280px}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:32px 0 8px}.m{color:#78716c}
-.t{border-collapse:collapse;background:#fff;font-size:13px;width:100%}.t th,.t td{padding:6px 10px;border-bottom:1px solid #e7e5e1;text-align:left}
-.t th{background:#efeeea;font-weight:600}figure{margin:16px 0;background:#fff;padding:8px;border:1px solid #e7e5e1;border-radius:10px}
-figure img{width:100%;display:block}.g{display:grid;grid-template-columns:1fr 1fr;gap:12px}"""
-    figs = "".join(f"<h3>{html.escape(t)}</h3><div class='g'><figure><img src='{h}'></figure><figure><img src='{z}'></figure></div>" for t, h, z in imgs)
-    doc = f"""<!doctype html><meta charset="utf-8"><title>Eye tracking · Wayfinder</title><style>{css}</style>
-<h1>Eye tracking · Wayfinder</h1><p class="m">{n_ses} sesión(es) · fijaciones I-DT (dispersión ≤ {max_disp:.0f} px, ≥ {a.dur:.0f} ms).
-TTFF = tiempo desde que se entra a la vista hasta la primera mirada a la zona. K &gt; 0: atención focal; K &lt; 0: exploración.</p>
-<h2>Resumen por sesión</h2>{table_html(res)}
-<h2>Zonas: agregado entre sesiones</h2>{table_html(agg, 80)}
-<h2>Zonas frías</h2><p class="m">Zonas que estuvieron en pantalla pero que menos de la mitad de los participantes miró.</p>{table_html(cold, 60)}
-<h2>Transiciones más frecuentes</h2>{table_html(trans.groupby(['vista', 'desde', 'hacia'])['n'].sum().reset_index().sort_values('n', ascending=False) if not trans.empty else trans, 30)}
-<h2>Mapas de calor y temperatura de zonas</h2><p class="m">Izquierda: densidad de fijaciones (ponderada por duración). Derecha: % de mirada por zona, de frío (azul) a caliente (rojo); línea discontinua = nadie la miró.</p>{figs or "<p class='m'>Sin capturas de pantalla.</p>"}"""
-    (out / "informe.html").write_text(doc, encoding="utf-8")
-    print(f"\nInforme: {out / 'informe.html'}")
+    fx = pd.concat(fixes, ignore_index=True)
+    fx[["sesion", "vista", "zona", "inicio_s", "dur", "sx", "sy"]].rename(
+        columns={"dur": "duracion_ms", "sx": "x_px", "sy": "y_px"}).round(2).to_csv(out / "fijaciones.csv", index=False, encoding="utf-8-sig")
+    (fx.groupby(["sesion", "vista", "zona"])["dur"].agg(["sum", "count"]).rename(columns={"sum": "mirada_ms", "count": "fijaciones"})
+       .reset_index().sort_values(["sesion", "vista", "mirada_ms"], ascending=[True, True, False])
+       .to_csv(out / "tiempo_por_zona.csv", index=False, encoding="utf-8-sig"))
+    print(f"\nInforme: {out / 'index.html'}")
 
 
 if __name__ == "__main__":

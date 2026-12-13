@@ -1,0 +1,20 @@
+{
+  "name": "wayfinder-informe",
+  "private": true,
+  "description": "Informe de eye tracking de Wayfinder (React + Astryx). npm run build genera dist/, que analyze.py copia al informe.",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.19",
+    "@astryxdesign/theme-neutral": "^0.7.19",
+    "@stylexjs/stylex": "^0.19.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "^0.7.19",
+    "esbuild": "^0.28.2"
+  }
+}
