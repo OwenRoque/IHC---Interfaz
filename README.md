@@ -62,20 +62,34 @@ python -m venv .venv
 
 ```
 cd eyetrack
-.venv\Scripts\python track.py --participante P01 --tarea T1
+.venv\Scripts\python track.py --participante P01
 ```
+
+En una sesión el participante recorre todas las tareas. Cada vez que se graba a la misma persona se guarda como un **intento** nuevo (`sesiones/P01_attempt1`, `P01_attempt2`…), para comparar cómo responde después de cambiar la interfaz. El número sale solo; `--attempt 3` lo fija.
 
 1. Pide confirmar el **consentimiento informado**. Usa códigos anónimos (P01), nunca nombres.
 2. **Colocación**: muestra la cámara con un óvalo guía y comprueba rostro, distancia, centrado, cabeza recta y luz (verde = bien). Espacio empieza.
 3. **Calibra** a pantalla completa: 9 puntos × 2 pasadas, 1,5 s por punto, con la cámara en una esquina. Si se pierde el rostro, el punto se repite. La regularización del modelo se elige por validación cruzada dejando un punto fuera.
 4. **Valida** con 5 puntos nuevos y muestra dónde estimó la mirada en cada uno, el error medio (< 120 px bueno, < 200 aceptable; unos 40 px ≈ 1° a 60 cm) y un anillo que sigue la mirada en vivo. **Enter** empieza, **R** recalibra. Con webcam la precisión alcanza para zonas (paneles, listas, lector), no para palabras sueltas.
-5. Abre Wayfinder con `?rec=P01_T1`. Pon el navegador en **pantalla completa (F11)** y en la pantalla principal. El escalado de Windows (125 %, 150 %) se corrige solo.
+5. Abre Wayfinder con `?rec=P01_attempt1`. Pon el navegador en **pantalla completa (F11)** y en la pantalla principal. El escalado de Windows (125 %, 150 %) se corrige solo.
 6. Graba la mirada en `gaze.csv` y una captura en `shots/` cada vez que la pantalla cambia. Si se pierde el rostro más de 1 s, aparece encima una ventana pequeña con la cámara (abajo a la derecha) y se esconde al recuperarlo. La imagen de la cámara **nunca** se guarda.
 7. **Ctrl+C** en la consola termina la sesión.
 
-Opciones: `--ver-camara siempre|si-se-pierde|nunca` (la ventana sale en las capturas y puede atraer la mirada, por eso por defecto solo aparece si hace falta); `--pasadas 3` para una calibración más larga; `--modelo sesiones/P01_T1/modelo.pkl` reutiliza la calibración en otra tarea del mismo participante (igual pasa por colocación y validación); `--raton` hace que el cursor sea la mirada, para probar todo sin cámara; `--vista explorar` abre otro paso.
+Opciones: `--ver-camara siempre|si-se-pierde|nunca` (la ventana sale en las capturas y puede atraer la mirada, por eso por defecto solo aparece si hace falta); `--pasadas 3` para una calibración más larga; `--modelo sesiones/P01_attempt1/modelo.pkl` reutiliza la calibración en otro intento del mismo participante (igual pasa por colocación y validación); `--raton` hace que el cursor sea la mirada, para probar todo sin cámara; `--vista explorar` abre otro paso.
 
 Para una buena calibración: luz de frente (no una ventana detrás), cámara a la altura de los ojos, cabeza quieta y mirar el centro de cada punto hasta que se cierre el anillo.
+
+**Probar la mirada en vivo** antes de una sesión, como en la demo de EyeTrax: hace la misma colocación, calibración y validación, y luego muestra un punto rojo donde se estima la mirada, con la cámara abajo a la izquierda. No graba nada.
+
+```
+.venv\Scripts\python prueba.py
+.venv\Scripts\python prueba.py --modelo sesiones/P01_attempt1/modelo.pkl
+.venv\Scripts\python prueba.py --fondo sesiones/P01_attempt1/shots/<captura>.png
+```
+
+La segunda prueba la calibración que usó una sesión; la tercera pone de fondo una captura de Wayfinder, para mirar sus elementos y ver dónde cae el punto. **P** lanza una prueba de precisión de 9 puntos que dice cuánto se desvía la estimación en horizontal y en vertical, fila por fila; **R** recalibra; **C** oculta la cámara.
+
+Parpadeos: EyeTrax trata como parpadeo cualquier fotograma en que el ojo se abre menos del 80 % de su media reciente. Al mirar la parte baja de la pantalla los párpados bajan, así que esa regla descartaba justo esa mirada y la desplazaba hacia arriba. Ahora solo cuenta como parpadeo un cierre por debajo del 45 % de la apertura habitual (`BlinkGate` en `calib.py`). `prueba.py` muestra los dos porcentajes en vivo para comparar.
 
 **Analizar** todas las sesiones (o las que se indiquen):
 
@@ -85,8 +99,9 @@ Para una buena calibración: luz de frente (no una ventana detrás), cámara a l
 
 Genera `eyetrack/informe/index.html` (se abre con doble clic, sin servidor) y dos CSV (`fijaciones.csv`, `tiempo_por_zona.csv`). El informe tiene dos partes:
 
-- **Mapa de calor** por paso (Buscar, Explorar, Evaluar) sobre la captura que más tiempo estuvo en pantalla. Suma **toda la mirada** del paso, ponderada por tiempo, no solo las fijaciones, así que no hace falta quedarse quieto para que una zona se marque. Con *Suavizado* e *Intensidad* se ajusta; con varias sesiones se puede ver el agregado.
-- **Recorrido de la mirada**: fijaciones numeradas en orden y unidas por líneas sobre la captura de cada momento, con reproducción (1×–8×), barra de tiempo y rastro de 5 s, 15 s o todo el paso. Debajo, una **línea de tiempo por zona** sincronizada: clic para saltar a ese momento.
+- **Mapa de calor** por pantalla (Buscar, Buscar · Resultados, Explorar, Evaluar, Evaluar · Comparar) sobre la captura que más tiempo estuvo en pantalla sin un panel emergente encima. Suma **toda la mirada** de la pantalla, ponderada por tiempo, no solo las fijaciones, así que no hace falta quedarse quieto para que una zona se marque. Con *Suavizado* e *Intensidad* se ajusta; con varias sesiones se puede ver el agregado.
+- **Recorrido de la mirada**, como un editor de video: arriba la captura de cada momento con las fijaciones numeradas y un panel con la pantalla, la zona y la fijación actuales; abajo, pistas con la misma escala y un solo cabezal: en qué pantalla estaba la app, cuándo la mirada cayó **fuera de la pantalla** y una pista por zona. Clic o arrastre sobre las pistas para moverse; con la línea de tiempo enfocada, ← → y Espacio.
+- **Precisión real**: el error de la mirada medido con los clics (al hacer clic se suele mirar el objetivo). Si es mucho peor que la validación inicial, el informe lo avisa: la mirada se desvió durante la sesión.
 
 Las fijaciones usan umbrales para webcam (`--disp 2.5` grados ≈ 100 px, `--dur 100` ms). El informe es una app React con [Astryx](https://www.npmjs.com/package/@astryxdesign/core) ya compilada en `eyetrack/informe-app/dist`; solo hay que recompilarla si se cambia su código:
 

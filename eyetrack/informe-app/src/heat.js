@@ -91,7 +91,8 @@ export function renderHeat(groups, {width, height, sigma, opacity}) {
   const img = ctx.createImageData(gw, gh);
   for (let i = 0; i < grid.length; i++) {
     if (grid[i] <= floor) continue;
-    const v = Math.min(1, grid[i] / top);
+    // la escala empieza en el umbral: ahí el alfa es 0 y el borde se desvanece en vez de cortarse
+    const v = Math.min(1, (grid[i] - floor) / (top - floor));
     const [rr, gg, bb, a] = rampAt(Math.sqrt(v));
     img.data[i * 4] = rr;
     img.data[i * 4 + 1] = gg;

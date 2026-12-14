@@ -9,6 +9,7 @@ Usa el detector y las características de EyeTrax, pero con su propia secuencia:
 from __future__ import annotations
 
 import time
+from collections import deque
 
 import cv2
 import numpy as np
@@ -64,6 +65,45 @@ def attach(est) -> Spy:
     if not isinstance(est._face_landmarker, Spy):
         est._face_landmarker = Spy(est._face_landmarker)
     return est._face_landmarker
+
+
+# ---------------------------------------------------------------- parpadeo
+def eye_open(lm) -> float:
+    """Apertura media de los ojos (alto entre párpados / ancho entre esquinas), la misma medida que usa EyeTrax."""
+    def ear(outer, inner, top, bottom):
+        P = lambda k: np.array([lm[k].x, lm[k].y])
+        return np.linalg.norm(P(top) - P(bottom)) / (np.linalg.norm(P(outer) - P(inner)) + 1e-9)
+    return (ear(33, 133, 159, 145) + ear(263, 362, 386, 374)) / 2
+
+
+class BlinkGate:
+    """Decide si un fotograma es un parpadeo.
+
+    EyeTrax lo marca cuando la apertura baja del 80 % de su media de los últimos ~3 s. Al mirar la parte baja
+    de la pantalla los párpados bajan, y esa regla descarta justo esa mirada; la poca que pasa es la de ojos más
+    abiertos, que el modelo lee como mirada más arriba. Aquí es parpadeo solo si la apertura cae por debajo del
+    45 % de la habitual (percentil 80 de los últimos ~20 s): un parpadeo cierra mucho más que mirar hacia abajo."""
+
+    def __init__(self, ratio: float = 0.45, n: int = 300):
+        self.ratio, self.hist = ratio, deque(maxlen=n)
+
+    def __call__(self, lm) -> bool:
+        e = eye_open(lm)
+        self.hist.append(e)
+        base = float(np.percentile(self.hist, 80)) if len(self.hist) >= 15 else 0.25
+        return e < self.ratio * base
+
+
+def features(est, frame):
+    """Características de EyeTrax con nuestra detección de parpadeo.
+    Devuelve (características o None, parpadeo, parpadeo según la regla de EyeTrax)."""
+    spy = attach(est)
+    f, blink_eyetrax = est.extract_features(frame)
+    if f is None or not spy.last or not spy.last.face_landmarks:
+        return None, False, False
+    if not hasattr(est, "_wf_blink"):
+        est._wf_blink = BlinkGate()
+    return f, est._wf_blink(spy.last.face_landmarks[0]), bool(blink_eyetrax)
 
 
 def open_cam(index: int) -> cv2.VideoCapture:
@@ -151,7 +191,7 @@ def read(cap, est):
     ok, frame = cap.read()
     if not ok:
         return None, None, None, True
-    f, blink = est.extract_features(frame)
+    f, blink, _ = features(est, frame)
     return frame, f, f if (f is not None and not blink) else None, blink
 
 
@@ -160,7 +200,7 @@ def position(cap, est, sw: int, sh: int) -> bool:
     spy = attach(est)
     fullscreen()
     while True:
-        frame, _, f, _ = read(cap, est)
+        frame, f, _, _ = read(cap, est)
         if frame is None:
             continue
         chk = face_check(spy, frame, f)
@@ -207,11 +247,11 @@ def run_points(cap, est, pts, sw, sh, title: str, capture_s=1.5, settle_s=0.7):
             got, t0, lost_since, aborted = [], time.time(), None, False
             move_s = 0.5
             while True:
-                frame, _, f, _ = read(cap, est)
+                frame, face, f, _ = read(cap, est)  # face: hay rostro; f: además no es un parpadeo
                 if frame is None:
                     continue
                 now = time.time() - t0
-                chk = face_check(spy, frame, f)
+                chk = face_check(spy, frame, face)
                 canvas = np.full((sh, sw, 3), BG, np.uint8)
                 if now < move_s:  # el punto viaja desde el anterior: el ojo lo sigue
                     e = now / move_s; e = e * e * (3 - 2 * e)
@@ -230,7 +270,7 @@ def run_points(cap, est, pts, sw, sh, title: str, capture_s=1.5, settle_s=0.7):
                 paste(canvas, cam_view(frame, chk, (thumb_w, thumb_h)), tx, ty)
                 items = [(f"{title} · punto {idx + 1} de {len(pts)}", (24, 18), 18, MUTED),
                          ("Mira el centro del punto sin mover la cabeza", (tx + thumb_w // 2, ty + thumb_h + 14), 16, MUTED, "ma")]
-                if f is None and chk["rostro"] is False:
+                if face is None:  # un parpadeo no cuenta como rostro perdido
                     lost_since = lost_since or time.time()
                     items.append(("No se detecta tu rostro", (tx + thumb_w // 2, ty - 14), 18, INK, "md"))
                 else:
@@ -248,7 +288,7 @@ def run_points(cap, est, pts, sw, sh, title: str, capture_s=1.5, settle_s=0.7):
                 break
             # rostro perdido o muy pocas muestras: esperar a que vuelva y repetir el punto
             while True:
-                frame, _, f, _ = read(cap, est)
+                frame, f, _, _ = read(cap, est)
                 if frame is None:
                     continue
                 chk = face_check(spy, frame, f)
@@ -319,10 +359,10 @@ def review(cap, est, sw, sh, per, err, cv_err) -> str:
     level = "Buena" if err < 120 else ("Aceptable" if err < 200 else "Insuficiente")
     col = OK if err < 120 else ((60, 170, 230) if err < 200 else BAD)
     while True:
-        frame, _, f, _ = read(cap, est)
+        frame, face, f, _ = read(cap, est)
         if frame is None:
             continue
-        chk = face_check(spy, frame, f)
+        chk = face_check(spy, frame, face)
         canvas = np.full((sh, sw, 3), BG, np.uint8)
         for (tx, ty), (px, py), e in per:
             px, py = int(np.clip(px, -4000, 6000)), int(np.clip(py, -4000, 6000))

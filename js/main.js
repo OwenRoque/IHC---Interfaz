@@ -85,7 +85,13 @@ function route() {
 // El eye tracking se ejecuta fuera de la interfaz (eyetrack/, ver README). Con ?rec=<sesión> en la URL
 // se carga un registro invisible de lo que hay en pantalla; sin el parámetro no se carga nada.
 if (new URLSearchParams(location.search).has('rec')) {
-  const recView = () => (currentName === 'evaluar' && S().ui.lecView === 'tabla' ? 'evaluar-tabla' : currentName || 'buscar');
+  // Buscar y Evaluar tienen dos pantallas cada uno: se registran por separado
+  const recView = () => {
+    const ui = S().ui;
+    if (currentName === 'evaluar' && ui.lecView === 'tabla') return 'evaluar-tabla';
+    if (currentName === 'buscar' && ui.searched && !ui.qOpen) return 'buscar-resultados';
+    return currentName || 'buscar';
+  };
   import('./rec.js').then((m) => m.startRecorder({ getView: recView }));
 }
 store.subscribe(() => { renderTop(currentName); if (current && current.update) current.update(); });

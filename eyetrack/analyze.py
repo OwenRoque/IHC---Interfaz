@@ -7,7 +7,7 @@ compilado en informe-app/dist). El informe se abre con doble clic, sin servidor,
 
 Uso:
     python analyze.py                        # todas las sesiones de ./sesiones
-    python analyze.py sesiones/P01_T1 ...    # solo esas
+    python analyze.py sesiones/P01_attempt1 ...    # solo esas
     python analyze.py --disp 2.5 --dur 100   # fijaciones: dispersión (grados aprox.) y duración mínima (ms)
 
 Además del informe deja dos CSV por si se necesitan: fijaciones.csv y tiempo_por_zona.csv.
@@ -27,8 +27,8 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 APP_DIST = HERE / "informe-app" / "dist"
-VIEW_LABEL = {"buscar": "Buscar", "explorar": "Explorar", "evaluar": "Evaluar", "evaluar-tabla": "Evaluar · Comparar"}
-VIEW_ORDER = ["buscar", "explorar", "evaluar", "evaluar-tabla"]
+VIEW_LABEL = {"buscar": "Buscar", "buscar-resultados": "Buscar · Resultados", "explorar": "Explorar",
+              "evaluar": "Evaluar", "evaluar-tabla": "Evaluar · Comparar"}
 
 
 # ---------------------------------------------------------------- carga
@@ -71,11 +71,22 @@ def layouts(events: list[dict]) -> list[dict]:
     return [e for e in events if e["type"] == "layout"]
 
 
+def screen_of(e: dict) -> str | None:
+    """Pantalla de la app en un evento. Las grabaciones anteriores a «buscar-resultados» solo decían «buscar»:
+    si la lista de resultados estaba en pantalla, era la de resultados."""
+    v = e.get("view")
+    if v == "buscar" and e["type"] == "layout" and any(z["k"].endswith("|Lista de resultados") for z in e.get("z", [])):
+        return "buscar-resultados"
+    return v
+
+
 def view_changes(events: list[dict]) -> tuple[np.ndarray, list[str]]:
-    """Momentos en que cambia la vista de la app (eventos view y layout)."""
+    """Momentos en que cambia la pantalla de la app (eventos view y layout)."""
     ts, vs = [], []
     for e in events:
-        v = e.get("view") if e["type"] in ("view", "layout") else None
+        if e["type"] not in ("view", "layout") or (e["type"] == "view" and e.get("view") == "buscar"):
+            continue  # «buscar» a secas es ambiguo: decide el layout que llega justo después
+        v = screen_of(e)
         if v and (not vs or vs[-1] != v):
             ts.append(e["t"]); vs.append(v)
     return np.array(ts, dtype=float), vs
@@ -158,6 +169,53 @@ def map_zones(fx: pd.DataFrame, wf: pd.DataFrame, lays: list[dict]) -> list[str 
     return zones
 
 
+# ---------------------------------------------------------------- calidad de la mirada
+def gaze_gaps(g: pd.DataFrame, sw: int, sh: int, t0: float, bin_ms: int = 1000) -> list[list]:
+    """Tramos en que la mirada no estuvo en la pantalla, por segundos: [inicio ms, fin ms, tipo, lado].
+    tipo 1 = estimada fuera de la pantalla (lado: derecha, izquierda, arriba, abajo); 2 = sin rostro o parpadeo."""
+    ok = (g["valid"] == 1) & g["x"].notna()
+    inside = ok & (g.x >= 0) & (g.x < sw) & (g.y >= 0) & (g.y < sh)
+    b = ((g["t"] - t0) // bin_ms).astype(int)
+    out = []
+    for k, gb in g.groupby(b):
+        ins, off = inside[gb.index].mean(), (ok[gb.index] & ~inside[gb.index]).mean()
+        if ins >= 0.5:
+            continue
+        kind = 1 if off >= 1 - ins - off else 2
+        if kind == 1:
+            o = gb[ok[gb.index] & ~inside[gb.index]]
+            dx = max(0.0, -o.x.median(), o.x.median() - sw); dy = max(0.0, -o.y.median(), o.y.median() - sh)
+            side = ("derecha" if o.x.median() >= sw else "izquierda") if dx >= dy else ("abajo" if o.y.median() >= sh else "arriba")
+        else:
+            side = ""
+        a, z = int(k * bin_ms), int((k + 1) * bin_ms)
+        if out and out[-1][1] == a and out[-1][2] == kind and out[-1][3] == side:
+            out[-1][1] = z
+        else:
+            out.append([a, z, kind, side])
+    return out
+
+
+def click_error(g: pd.DataFrame, events: list[dict]) -> dict | None:
+    """Error de la mirada medido con los clics (al hacer clic se suele mirar el objetivo), en px de pantalla."""
+    dpr = next((e["win"].get("dpr", 1) for e in events if e["type"] == "start" and "win" in e), 1) or 1
+    v = g[(g["valid"] == 1) & g["x"].notna()]
+    t = v["t"].to_numpy(float)
+    d = []
+    for e in events:
+        if e["type"] != "click" or "sx" not in e:
+            continue
+        i, j = np.searchsorted(t, e["t"] - 400), np.searchsorted(t, e["t"] + 100)
+        if j - i >= 2:
+            w = v.iloc[i:j]
+            d.append((w.x.median() - e["sx"] * dpr, w.y.median() - e["sy"] * dpr))
+    if len(d) < 5:
+        return None
+    d = np.array(d)
+    return {"clics": len(d), "error_px": int(np.median(np.hypot(d[:, 0], d[:, 1]))),
+            "desvio_x": int(np.median(d[:, 0])), "desvio_y": int(np.median(d[:, 1]))}
+
+
 # ---------------------------------------------------------------- capturas
 def copy_shot(src: Path, dst: Path, max_w: int = 1600) -> bool:
     img = cv2.imread(str(src))
@@ -188,8 +246,9 @@ def build_session(s: dict, out: Path, max_disp: float, min_dur: float) -> tuple[
     fx["view"] = view_at(vts, vvs, fx["start"].to_numpy(float)) if len(fx) else []
     fx["zone"] = map_zones(fx, window_frames(s["events"]), layouts(s["events"]))
 
-    # vistas, en el orden en que se visitaron
-    views = [v for v in dict.fromkeys(vvs or ["buscar"])]
+    # pantallas en el orden de la app (Buscar, Resultados, Explorar, Evaluar, Comparar); las desconocidas al final
+    order = list(VIEW_LABEL)
+    views = sorted(dict.fromkeys(vvs or ["buscar"]), key=lambda v: order.index(v) if v in order else len(order))
     vidx = {v: i for i, v in enumerate(views)}
     dts = np.diff(valid["t"].to_numpy(float), append=valid["t"].iloc[-1] if len(valid) else 0).clip(0, 150)
     secs = {v: float(dts[(valid["view"] == v).to_numpy()].sum()) / 1000 for v in views}
@@ -203,6 +262,7 @@ def build_session(s: dict, out: Path, max_disp: float, min_dur: float) -> tuple[
 
     # capturas: copia a informe/capturas/<sesión>/ y elige como fondo de cada vista la que más tiempo estuvo
     shots = s["shots"].sort_values("t").reset_index(drop=True)
+    lays = layouts(s["events"]); lay_t = np.array([l["t"] for l in lays], float)
     caps, best = [], {}
     for i, r in shots.iterrows():
         end = shots["t"].iloc[i + 1] if i + 1 < len(shots) else t_end
@@ -213,9 +273,13 @@ def build_session(s: dict, out: Path, max_disp: float, min_dur: float) -> tuple[
             continue
         v = view_at(vts, vvs, np.array([r.t], float))[0]
         caps.append({"t": int(max(r.t, t0) - t0), "src": rel, "vista": vidx.get(v, 0)})
-        dur = min(end, t_end) - max(r.t, t0)
-        if dur > best.get(v, (None, -1))[1]:
-            best[v] = (rel, dur)
+        # fondo del mapa de calor: la captura que más tiempo estuvo, prefiriendo las que no tapan la pantalla
+        # con un panel emergente de la barra (Avance, Asesor)
+        L = lays[max(0, np.searchsorted(lay_t, r.t, side="right") - 1)] if lays else {"z": []}
+        clean = not any(aoi_name(z["k"]).startswith("Panel · ") for z in L["z"])
+        rank = (clean, min(end, t_end) - max(r.t, t0))
+        if rank > best.get(v, (None, (False, -1)))[1]:
+            best[v] = (rel, rank)
 
     # una fila por (paso, zona): "Barra superior" o "Fuera de las zonas" de Buscar y de Evaluar son filas distintas
     zkey = [(vidx.get(v, 0), aoi_name(z)) for v, z in zip(fx["view"], fx["zone"])] if len(fx) else []
@@ -225,13 +289,19 @@ def build_session(s: dict, out: Path, max_disp: float, min_dur: float) -> tuple[
     data = {
         "id": s["id"],
         "participante": s["meta"].get("participante", s["id"]),
-        "tarea": s["meta"].get("tarea", ""),
+        # sesiones antiguas guardaban "tarea" en lugar de "attempt"
+        "intento": (f"intento {s['meta']['attempt']}" if s["meta"].get("attempt")
+                    else f"tarea {s['meta']['tarea']}" if s["meta"].get("tarea") else ""),
         "fuente": s["meta"].get("fuente", ""),
         "pantalla": [int(sw), int(sh)],
         "duracion": int(t_end - t0),
+        # segundos: mirada válida dentro de la pantalla; tiempo: lo que la pantalla estuvo abierta
         "vistas": [{"clave": v, "nombre": VIEW_LABEL.get(v, v), "segundos": round(secs[v], 1),
+                    "tiempo": round(sum(s["t1"] - s["t0"] for s in segs if s["vista"] == vidx[v]) / 1000, 1),
                     "fondo": best.get(v, (None,))[0]} for v in views],
         "segmentos": segs,
+        "sin_mirada": gaze_gaps(g.sort_values("t"), sw, sh, t0),
+        "calidad": {"validacion_px": s["meta"].get("error_validacion_px"), **(click_error(g, s["events"]) or {})},
         "capturas": caps,
         # [t ms, x, y, vista] en px de pantalla
         "muestras": [[int(t - t0), int(x), int(y), vidx.get(v, 0)]

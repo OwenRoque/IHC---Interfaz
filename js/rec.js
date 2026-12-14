@@ -1,10 +1,10 @@
 // Registro invisible para el eye tracking externo (eyetrack/track.py).
-// Solo se activa con ?rec=<sesión> en la URL, p. ej. http://localhost:5180/?rec=P01_T1#/buscar
+// Solo se activa con ?rec=<sesión> en la URL, p. ej. http://localhost:5180/?rec=P01_attempt1#/buscar
 // No dibuja nada: envía al servidor qué había en pantalla y cuándo, para cruzarlo después con la mirada.
 //   · start   datos de la pantalla y de la ventana (para pasar de coordenadas de pantalla a la página)
 //   · layout  vista actual + rectángulos de las zonas (data-aoi y reglas de aoi.js), cada vez que cambian
 //   · click   clics (sirven para validar la calibración: la mirada suele estar donde se hace clic)
-//   · view    cambio de paso (buscar · explorar · evaluar · evaluar-tabla)
+//   · view    cambio de pantalla (buscar · buscar-resultados · explorar · evaluar · evaluar-tabla)
 import { snapshot } from './eyetracking/aoi.js';
 
 const ID = new URLSearchParams(location.search).get('rec');

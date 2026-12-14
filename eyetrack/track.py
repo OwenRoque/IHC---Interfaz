@@ -7,10 +7,14 @@
    Una ventana pequeña de la cámara aparece encima si se pierde el rostro (--ver-camara).
 5. Ctrl+C en esta consola termina la sesión. Después: python analyze.py
 
+En cada sesión el participante recorre todas las tareas. Cada vez que se graba a la misma persona es un
+intento nuevo (sesiones/P01_attempt1, P01_attempt2…), para comparar cómo responde tras cambiar la interfaz.
+
 Uso:
-    python track.py --participante P01 --tarea T1
-    python track.py --participante P01 --tarea T2 --modelo sesiones/P01_T1/modelo.pkl   # reusar calibración
-    python track.py --participante PRUEBA --tarea T1 --raton   # sin cámara: el ratón hace de mirada
+    python track.py --participante P01                # siguiente intento libre de P01
+    python track.py --participante P01 --attempt 3    # número de intento fijo
+    python track.py --participante P01 --modelo sesiones/P01_attempt1/modelo.pkl   # reusar calibración
+    python track.py --participante PRUEBA --raton     # sin cámara: el ratón hace de mirada
 
 Solo se guardan coordenadas de mirada y capturas de la pantalla. La imagen de la cámara nunca se guarda.
 """
@@ -97,13 +101,13 @@ def mouse_source(hz: float):
 
 
 def eyetrax_source(est, cap, kf, overlay):
-    from calib import attach, face_check
+    from calib import attach, face_check, features
     spy = attach(est)
     while True:
         ok, frame = cap.read()
         if not ok:
             continue
-        f, blink = est.extract_features(frame)
+        f, blink, _ = features(est, frame)
         good = f is not None and not blink
         overlay.update(frame, face_check(spy, frame, f) if overlay.mode != "nunca" else None, f is not None)
         if not good:
@@ -159,10 +163,17 @@ def setup_eyetrax(a, d: Path, sw: int, sh: int, meta: dict):
 
 
 # ---------------------------------------------------------------- main
+def next_attempt(part: str) -> int:
+    """Siguiente número de intento de un participante: 1 + el mayor ya grabado (con gaze.csv)."""
+    done = [int(m.group(1)) for p in (HERE / "sesiones").glob(f"{part}_attempt*")
+            if (m := re.fullmatch(rf"{re.escape(part)}_attempt(\d+)", p.name)) and (p / "gaze.csv").exists()]
+    return max(done, default=0) + 1
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--participante", required=True, help="código anónimo, p. ej. P01 (nunca el nombre)")
-    ap.add_argument("--tarea", default="T1")
+    ap.add_argument("--attempt", type=int, help="número de intento de este participante (def. el siguiente libre: 1, 2…)")
     ap.add_argument("--vista", default="buscar", help="vista con la que abre la app (buscar, explorar, evaluar)")
     ap.add_argument("--url", default="http://localhost:5180")
     ap.add_argument("--camara", type=int, default=0)
@@ -176,14 +187,20 @@ def main() -> None:
     ap.add_argument("--consentimiento", action="store_true", help="el participante ya firmó el consentimiento")
     a = ap.parse_args()
 
-    sid = re.sub(r"[^\w.-]", "", f"{a.participante}_{a.tarea}")[:60]
+    part = re.sub(r"[^\w.-]", "", a.participante)[:40]
+    if not part:
+        raise SystemExit("--participante necesita un código, p. ej. P01")
+    if a.attempt is not None and a.attempt < 1:
+        raise SystemExit("--attempt empieza en 1")
+    attempt = a.attempt or next_attempt(part)
+    sid = f"{part}_attempt{attempt}"
     d = HERE / "sesiones" / sid
     if (d / "gaze.csv").exists():
-        raise SystemExit(f"La sesión {sid} ya existe. Usa otra --tarea o borra {d}.")
+        raise SystemExit(f"La sesión {sid} ya existe. Usa otro --attempt (o quítalo para el siguiente libre) o borra {d}.")
     if not a.consentimiento and input("¿El participante dio su consentimiento informado? (s/n) ").strip().lower() != "s":
         raise SystemExit("Sin consentimiento no se graba.")
     sw, sh = screen_size()
-    meta = {"sesion": sid, "participante": a.participante, "tarea": a.tarea, "fuente": "raton" if a.raton else "eyetrax",
+    meta = {"sesion": sid, "participante": a.participante, "attempt": attempt, "fuente": "raton" if a.raton else "eyetrax",
             "pantalla_px": [sw, sh], "inicio_ms": now_ms(), "calibracion": None}
 
     cap = overlay = None
@@ -204,7 +221,7 @@ def main() -> None:
     (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     if not a.no_abrir:
         webbrowser.open(f"{a.url}/?rec={sid}#/{a.vista}")
-    print(f"\nGrabando {sid}. Pon el navegador a pantalla completa (F11) y realiza la tarea.\nCtrl+C aquí para terminar.\n")
+    print(f"\nGrabando {sid}. Pon el navegador a pantalla completa (F11) y realiza las tareas.\nCtrl+C aquí para terminar.\n")
 
     shooter = Shooter(d); shooter.start()
     n = valid = 0

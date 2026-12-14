@@ -62,7 +62,7 @@ export const ELEMENTS = [
 ];
 
 export const VIEW_LABEL = {
-  buscar: '1 · Buscar', explorar: '2 · Explorar', evaluar: '3 · Evaluar', 'evaluar-tabla': '3 · Evaluar · Comparar',
+  buscar: '1 · Buscar', 'buscar-resultados': '1 · Buscar · Resultados', explorar: '2 · Explorar', evaluar: '3 · Evaluar', 'evaluar-tabla': '3 · Evaluar · Comparar',
   inicio: 'Inicio', busqueda: 'Búsqueda', mapa: 'Mapa', arbol: 'Árbol',
   'lectura-ficha': 'Lectura · Ficha', 'lectura-tabla': 'Lectura · Tabla', lectura: 'Lectura', seleccion: 'Selección'
 };

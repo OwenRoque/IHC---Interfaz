@@ -116,11 +116,12 @@ export function HeatSection({session, sessions}) {
         <Legend />
         <Text type="supporting" hasTabularNumbers>
           {Math.round(heat.seconds)} s de mirada en {view?.nombre}
+          {scope !== 'todas' && view?.tiempo ? ` de ${Math.round(view.tiempo)} s que estuvo en pantalla` : ''}
           {scope === 'todas' ? ` · ${groups.length} sesiones` : ''}
         </Text>
       </HStack>
       <Text type="supporting">
-        El fondo es la captura de este paso que más tiempo estuvo en pantalla. Se suma la mirada de todo el paso: si hubo
+        El fondo es la captura de este paso que más tiempo estuvo en pantalla sin un panel emergente encima. Se suma la mirada de todo el paso: si hubo
         desplazamiento o paneles que cambiaron, parte del calor corresponde a contenido que no se ve en esta imagen. El
         recorrido de abajo muestra cada momento con su propia captura.
       </Text>
