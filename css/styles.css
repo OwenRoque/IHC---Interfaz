@@ -35,7 +35,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .vsep { width: 1px; height: 28px; background: var(--line); }
 .topic { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; max-width: 330px; padding: 4px 8px; border-radius: 8px; text-decoration: none; color: var(--ink); }
 .topic:hover { background: var(--v50); }
-.topic-name { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+.topic-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; font-weight: 600; }
+.topic-t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topic-name .ic { flex: none; }
 .topic-q { font-size: 12px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav { display: flex; align-items: stretch; height: 58px; }
 .nav a { display: inline-flex; align-items: center; gap: 7px; padding: 0 14px; color: var(--ink2); text-decoration: none; font-size: 14px; border-bottom: 3px solid transparent; }

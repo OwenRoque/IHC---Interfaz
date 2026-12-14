@@ -4,8 +4,9 @@
 //   · start   datos de la pantalla y de la ventana (para pasar de coordenadas de pantalla a la página)
 //   · layout  vista actual + rectángulos de las zonas (data-aoi y reglas de aoi.js), cada vez que cambian
 //   · click   clics (sirven para validar la calibración: la mirada suele estar donde se hace clic)
-//   · view    cambio de pantalla (buscar · buscar-resultados · explorar · evaluar · evaluar-tabla)
+//   · view    cambio de pantalla (buscar · buscar-resultados · explorar · evaluar · evaluar-carga · evaluar-revision · evaluar-cierre)
 import { snapshot } from './eyetracking/aoi.js';
+import { TOPIC_ID } from './data.js';
 
 const ID = new URLSearchParams(location.search).get('rec');
 const clean = (s) => String(s || '').replace(/[^\w.-]/g, '').slice(0, 60);
@@ -41,7 +42,7 @@ export function startRecorder({ getView }) {
   };
   const soon = () => { clearTimeout(timer); timer = setTimeout(layout, 120); };
 
-  push({ type: 'start', ua: navigator.userAgent, win: win(), url: location.href });
+  push({ type: 'start', ua: navigator.userAgent, win: win(), url: location.href, tema: TOPIC_ID });
   layout();
   new MutationObserver(soon).observe(document.getElementById('app'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
   addEventListener('scroll', soon, true);

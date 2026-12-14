@@ -29,6 +29,34 @@ export function toast(text, { undo, ms = 6000, icon: ic = 'check' } = {}) {
   return close;
 }
 
+// «¿A dónde fue lo que guardé?»: un punto vuela desde donde se guardó hasta Evaluar (botón del paso o pestaña).
+// Con movimiento reducido no vuela: solo late el destino (bump).
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+export function flyTo(from, to) {
+  if (!from || !to || reducedMotion() || !document.body.animate) return Promise.resolve();
+  const b = to.getBoundingClientRect();
+  const x0 = from.left + from.width / 2, y0 = from.top + from.height / 2;
+  const dx = b.left + b.width / 2 - x0, dy = b.top + b.height / 2 - y0;
+  const dot = document.createElement('span');
+  dot.className = 'fly-dot'; dot.setAttribute('aria-hidden', 'true');
+  dot.innerHTML = icon('bookmark', 14, 2.6);
+  dot.style.left = x0 + 'px'; dot.style.top = y0 + 'px';
+  document.body.appendChild(dot);
+  const lift = Math.min(90, Math.abs(dy) * 0.35 + 30);   // arco hacia arriba
+  const anim = dot.animate([
+    { transform: 'translate(-50%, -50%) scale(.6)', opacity: 0 },
+    { transform: 'translate(-50%, -50%) scale(1.15)', opacity: 1, offset: 0.12 },
+    { transform: `translate(calc(-50% + ${dx * 0.5}px), calc(-50% + ${dy * 0.5 - lift}px)) scale(1)`, opacity: 1, offset: 0.55 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)`, opacity: 0.85 }
+  ], { duration: 720, easing: 'cubic-bezier(.45, 0, .2, 1)' });
+  return anim.finished.then(() => dot.remove(), () => dot.remove());
+}
+export function bump(el) {
+  if (!el) return;
+  el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+  el.addEventListener('animationend', () => el.classList.remove('bump'), { once: true });
+}
+
 export function download(name, text, type = 'text/plain') {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
@@ -77,7 +105,7 @@ export function htmlView({ render, actions = {}, inputs = {}, after, mount, unmo
   return view;
 }
 
-// Resalta los conceptos de la consulta en un texto (c1: separación de fuentes · c2: aprendizaje profundo · ex: fuera del alcance)
+// Resalta los conceptos de la consulta en un texto (c1: tema · c2: método · ex: fuera del alcance; ver KEY_TERMS del tema)
 export function highlight(text) {
   let s = esc(text);
   KEY_TERMS.forEach(([re, cls]) => { s = s.replace(re, (m) => `<mark class="${cls}">${m}</mark>`); });

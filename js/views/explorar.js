@@ -3,17 +3,17 @@
 //   · Vías (← → ≈ autor) como filtros del mismo mapa: el plan 0 de T2 permite recorrerlas en cualquier orden.
 //   · Panel derecho: ficha resumida + control de decisión compartido + «Crear mapa desde aquí» (cualquier nodo).
 //   · Pie: guardar todos los nuevos para evaluar (versión por lote del mismo control).
-import { store, S, P, yMin, colOf, nodeState, relOf, routeOf, isSeed, readable, isFoundational, analyze } from '../store.js';
-import { ROUTES } from '../data.js';
+import { store, S, P, yMin, colOf, nodeState, relOf, routeOf, isSeed, readable, isFoundational, analyze, counts } from '../store.js';
+import { ROUTES, MAP } from '../data.js';
 import { Graph, zoomControls, bindZoomControls } from '../canvas.js';
 import { icon, esc, glyph, toast, STATE_LABEL } from '../ui.js';
-import { fichaMini, decisionHtml, onDecision, closeDecisionMenu, dc, typing } from '../shared.js';
+import { fichaMini, decisionHtml, onDecision, closeDecisionMenu, dc, typing, stepBtn, savedWhere, avisarGuardado } from '../shared.js';
 
 const W = 1000, H = 640;
 // eje de años comprimido antes de 2020 para dar espacio a los trabajos recientes
 const X0 = (y) => (y < 2020 ? 60 + (Math.max(y, 2013) - 2013) / 7 * 230 : 290 + (y - 2020) / 6 * 670);
 // Las semillas originales conservan el eje comprimido; las demás usan un eje lineal ajustado a los años de su mapa
-const ORIGINAL = ['lu', 'luo', 'bai', 'rouard'];
+const ORIGINAL = MAP.original;
 function axisOf(seed) {
   if (ORIGINAL.includes(seed)) return { X: X0, ticks: [2014, 2017, 2020, 2022, 2024, 2026] };
   const r = relOf(seed), ys = [seed].concat(r.ref, r.cit, r.sim, r.aut).filter((id) => P[id]).map((id) => P[id].year);
@@ -23,7 +23,7 @@ function axisOf(seed) {
   return { X: (y) => 60 + (Math.max(y, lo) - lo + 0.5) / span * 880, ticks };
 }
 const Y = (c) => 585 - Math.log(Math.min(c, 1000) + 1) / Math.log(1001) * 530;
-const JIT = { kong: [-40, 10], wang23: [36, 18], luo: [26, 0], lu: [-20, 0], kimmdx: [-20, 0], hybrid21: [24, 0], wang24: [-40, 0], scnet: [30, 0], fabbro: [-34, -10], uhlich: [30, 14], moises: [-44, 6], yao: [36, -6], zang: [20, 0], wu: [0, 0], dttnet: [-48, 8], henn: [10, 0], cano: [-30, -14], stoter: [28, 16], mitsu: [-10, 0], bai: [-10, 0] };
+const JIT = MAP.jitter;
 const rad = (c) => (14 + 6 * Math.log(Math.min(c, 1000) + 1) / Math.LN10) / 2;
 const hsh = (s) => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 9973; return h / 9973; };
 
@@ -150,10 +150,16 @@ function sideHtml() {
         ${isS ? '' : `<button type="button" class="btn btn-dark btn-lg" data-act="seed" data-id="${id}" title="${n} relacionados">${icon('branch', 15)}${isSeed(id) ? 'Abrir su mapa' : 'Crear mapa desde aquí'}</button>`}
       </div>
     </div>
-    <div class="xp-foot">
+    <div class="xp-foot" data-aoi="Panel derecho · Pasos">
+      <div class="xp-save">
       ${fresh.length ? `<span class="xp-n"><strong>${fresh.length}</strong> ${fresh.length > 1 ? 'papers nuevos' : 'paper nuevo'} en este mapa</span><span class="grow"></span>
         <button type="button" class="btn btn-primary" data-act="saveAll">${icon('bookmark', 14, 2.4)}Guardar ${fresh.length} para evaluar</button>`
-        : `<span class="xp-n">${icon('check', 14, 2.4)}Mapa revisado</span><span class="grow"></span><a class="btn" href="#/evaluar">Ir a Evaluar${icon('right', 16)}</a>`}
+        : `<span class="xp-n">${icon('check', 14, 2.4)}Mapa revisado</span>`}
+      </div>
+      <nav class="step-row" aria-label="Cambiar de paso">
+        ${stepBtn(1, { back: true })}
+        ${stepBtn(3, { primary: !fresh.length, count: counts().pre })}
+      </nav>
     </div>`;
 }
 
@@ -161,7 +167,7 @@ function sideHtml() {
 function seedGain(sd) { return Object.keys(S().origin).filter((id) => S().origin[id] === sd).length; }
 function sugSeedOf() {
   const all = Object.values(relOf(local.seed)).flat();
-  return ['rouard'].find((id) => !isSeed(id) && id !== local.seed) || all.filter((id) => !isSeed(id) && colOf(id) === 'inc').sort((a, b) => P[b].cit - P[a].cit)[0];
+  return MAP.suggest.find((id) => P[id] && !isSeed(id) && id !== local.seed) || all.filter((id) => !isSeed(id) && colOf(id) === 'inc').sort((a, b) => P[b].cit - P[a].cit)[0];
 }
 function routeSample(rt) {
   const line = { ref: '', cit: '', sim: ' stroke-dasharray="5 4"', aut: ' stroke-dasharray="1 5" stroke-linecap="round" stroke-width="2.4"' }[rt];
@@ -182,7 +188,7 @@ function barHtml() {
       <span class="bar-k">Mostrar</span>
       ${Object.keys(ROUTES).map((rt) => { const n = r[rt].length, nv = r[rt].filter((id) => !colOf(id)).length; return `<button type="button" class="rbtn${local.on[rt] ? '' : ' off'}" data-act="route" data-v="${rt}" data-hl="r-${rt}" aria-pressed="${local.on[rt]}" title="${ROUTE_HELP[rt]}">${routeSample(rt)}${ROUTES[rt][1]} <span class="rn">${n}</span>${nv ? `<span class="newc">${nv} ${nv > 1 ? 'nuevos' : 'nuevo'}</span>` : ''}</button>`; }).join('')}
     </div>
-    ${seed === 'bai' ? `<span class="chip src-note" title="IEEE Xplore no tiene sus referencias">${icon('alert', 12, 2.4)}Referencias de Semantic Scholar</span>` : ''}`;
+    ${MAP.srcNote[seed] ? `<span class="chip src-note" title="${esc(MAP.srcNote[seed])}">${icon('alert', 12, 2.4)}Referencias de Semantic Scholar</span>` : ''}`;
 }
 function countFrom(seed) { return seedGain(seed); }
 
@@ -245,12 +251,13 @@ function onAct(act, d) {
   else if (act === 'hideDes') { local.hideDes = !local.hideDes; paintPanels(); paintGraph(false); }
   else if (act === 'sort') { local.sort = d.v; paintPanels(); }
   else if (act === 'saveOne') {
-    saveIds([d.id]);
-    toast(`«${P[d.id].short}» guardado para evaluar`, { icon: 'bookmark', undo: () => store.update((st) => { if (st.col[d.id] === 'pre') { delete st.col[d.id]; delete st.origin[d.id]; } }) });
+    saveIds([d.id]); avisarGuardado([d.id]);
+    toast(`«${esc(P[d.id].short)}» ${savedWhere(d.id)}`, { icon: 'bookmark', undo: () => store.update((st) => { if (st.col[d.id] === 'pre') { delete st.col[d.id]; delete st.origin[d.id]; } }) });
   } else if (act === 'saveAll') {
     const ids = freshOf(local.seed);
-    saveIds(ids);
-    toast(`${ids.length} papers guardados para evaluar`, { icon: 'eval', undo: () => store.update((st) => { ids.forEach((id) => { if (st.col[id] === 'pre') { delete st.col[id]; delete st.origin[id]; } }); }) });
+    saveIds(ids); avisarGuardado(ids);
+    const sin = ids.filter((id) => !readable(id)).length;
+    toast(`${ids.length} papers guardados en <b>Evaluar › Por leer</b>${sin ? ` (${sin} sin texto abierto: ver <b>Avance</b>)` : ''}`, { icon: 'eval', undo: () => store.update((st) => { ids.forEach((id) => { if (st.col[id] === 'pre') { delete st.col[id]; delete st.origin[id]; } }); }) });
   }
 }
 
@@ -294,7 +301,7 @@ export default {
     el.addEventListener('focusout', () => { cvEl.dataset.hl = ''; });
     el.addEventListener('pointerleave', () => { cvEl.dataset.hl = ''; });
     el.addEventListener('click', (ev) => { const t = ev.target.closest('[data-act]'); if (t && el.contains(t)) { ev.preventDefault(); onAct(t.dataset.act, t.dataset); } });
-    const seed = params.seed && P[params.seed] ? params.seed : (S().ui.mapSeed || 'lu');
+    const seed = params.seed && P[params.seed] ? params.seed : (S().ui.mapSeed && P[S().ui.mapSeed] ? S().ui.mapSeed : S().seeds[0].id);
     requestAnimationFrame(() => { if (root) setSeed(seed, params.from === 'zoomin'); });
     local.seed = seed; local.sel = seed;
   },

@@ -13,6 +13,24 @@ node server.js
 Luego abre http://localhost:5180. En Windows también basta con doble clic en `iniciar.bat`.
 Si no hay Node, `iniciar.bat` intenta con `python -m http.server 5180`.
 
+## Temas de ejemplo
+
+Cada participante puede elegir el tema que conozca mejor en **Tema de ejemplo** (arriba a la derecha de la pregunta, en Buscar). Cambiar de tema recarga la app; cada tema guarda su avance por separado. También se puede fijar desde la URL con `?tema=<id>`, por ejemplo http://localhost:5180/?tema=ml-peft.
+
+| Área | Tema | `id` | Pregunta |
+|---|---|---|---|
+| Procesamiento de audio (original) | Separación de fuentes musicales | `mss` | ¿Qué arquitecturas de aprendizaje profundo separan mejor las fuentes musicales? |
+| Ingeniería de Software | Predicción de defectos de software | `se-defectos` | ¿Qué técnicas de aprendizaje automático predicen mejor los defectos de software? |
+| Ingeniería de Software | Generación de pruebas unitarias con LLM | `se-pruebas` | ¿Qué tan eficaces son los modelos de lenguaje grandes para generar pruebas unitarias? |
+| Computación Gráfica | Renderizado neuronal de escenas | `cg-render` | ¿Qué representaciones de renderizado neuronal sintetizan vistas nuevas de una escena en tiempo real? |
+| Cloud Computing | Autoescalado de microservicios | `cloud-autoescalado` | ¿Qué estrategias de autoescalado reducen el costo sin incumplir los SLO de los microservicios? |
+| Bioinformática | Predicción de estructura de proteínas | `bio-proteinas` | ¿Qué modelos de aprendizaje profundo predicen con mayor precisión la estructura de las proteínas? |
+| Machine / Deep Learning | Ajuste eficiente de modelos de lenguaje | `ml-peft` | ¿Qué técnicas de ajuste eficiente de parámetros igualan al ajuste completo en modelos de lenguaje? |
+| Machine / Deep Learning | Aprendizaje federado con datos no IID | `ml-federado` | ¿Qué técnicas de aprendizaje federado reducen el efecto de los datos no IID entre clientes? |
+| Ciencia de datos | Imputación de datos faltantes | `ds-imputacion` | ¿Qué métodos de imputación recuperan mejor los datos faltantes en conjuntos de datos tabulares? |
+
+Todos siguen el mismo guion (3 semillas encadenadas, 8 resultados, 3 por leer, 3 dudosos con una tesis de maestría **ficticia**, un paper de pago y dos resultados fuera del tema), así que las tareas de la prueba son equivalentes entre temas. Títulos, autores, años y medios se tomaron aproximados de papers reales; resúmenes, respuestas de la IA, conexiones y cifras son simulados. Los datos de cada tema están en `js/topics/<id>.js`; para agregar otro, copiar un archivo y registrarlo en `js/topics/index.js`.
+
 ## Ultimos cambios
 
 Se busco reducir la sobrecarga cognitiva, condensando la mayor cantidad de subtareas relacionadas en menos interfaces/elementos de interfaz.
@@ -75,7 +93,7 @@ En una sesión el participante recorre todas las tareas. Cada vez que se graba a
 6. Graba la mirada en `gaze.csv` y una captura en `shots/` cada vez que la pantalla cambia. Si se pierde el rostro más de 1 s, aparece encima una ventana pequeña con la cámara (abajo a la derecha) y se esconde al recuperarlo. La imagen de la cámara **nunca** se guarda.
 7. **Ctrl+C** en la consola termina la sesión.
 
-Opciones: `--ver-camara siempre|si-se-pierde|nunca` (la ventana sale en las capturas y puede atraer la mirada, por eso por defecto solo aparece si hace falta); `--pasadas 3` para una calibración más larga; `--modelo sesiones/P01_attempt1/modelo.pkl` reutiliza la calibración en otro intento del mismo participante (igual pasa por colocación y validación); `--raton` hace que el cursor sea la mirada, para probar todo sin cámara; `--vista explorar` abre otro paso.
+Opciones: `--ver-camara siempre|si-se-pierde|nunca` (la ventana sale en las capturas y puede atraer la mirada, por eso por defecto solo aparece si hace falta); `--pasadas 3` para una calibración más larga; `--modelo sesiones/P01_attempt1/modelo.pkl` reutiliza la calibración en otro intento del mismo participante (igual pasa por colocación y validación); `--raton` hace que el cursor sea la mirada, para probar todo sin cámara; `--vista explorar` abre otro paso; `--tema ml-peft` abre la app en ese tema de ejemplo.
 
 Para una buena calibración: luz de frente (no una ventana detrás), cámara a la altura de los ojos, cabeza quieta y mirar el centro de cada punto hasta que se cierre el anillo.
 

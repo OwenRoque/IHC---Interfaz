@@ -1,7 +1,7 @@
 // Enrutador, barra superior y ciclo de vida de las vistas (v4: 3 pasos + paneles compartidos)
 import { store, counts, S } from './store.js';
-import { TOPIC } from './data.js';
-import { icon, esc, toast } from './ui.js';
+import { TOPIC, TOPIC_ID, TOPIC_AREA } from './data.js';
+import { icon, esc, glyph, toast } from './ui.js';
 import buscar from './views/buscar.js';
 import explorar from './views/explorar.js';
 import evaluar from './views/evaluar.js';
@@ -12,6 +12,8 @@ const VIEWS = { buscar, explorar, evaluar };
 const ALIAS = { inicio: 'buscar', busqueda: 'buscar', mapa: 'explorar', arbol: 'explorar', lectura: 'evaluar', seleccion: 'evaluar' };
 const STEPS = [['buscar', 'Buscar'], ['explorar', 'Explorar'], ['evaluar', 'Evaluar']];
 
+document.title = `Wayfinder · ${TOPIC}`;
+document.documentElement.dataset.tema = TOPIC_ID;
 const app = document.getElementById('app');
 app.innerHTML = '<header class="topbar" id="topbar"></header><main id="view" class="view"></main>';
 const top = document.getElementById('topbar');
@@ -27,16 +29,16 @@ function renderTop(name) {
   top.innerHTML = `
     <a class="brand" href="#/buscar" title="Wayfinder"><img src="img/wayfinder-logo.svg" alt="" width="34" height="27"><span>Wayfinder</span></a>
     <span class="vsep" aria-hidden="true"></span>
-    <a class="topic" href="#/buscar?q=1" title="Pregunta y alcance">
-      <span class="topic-name">${esc(TOPIC)} ${icon('chev', 12, 2.6)}</span>
+    <a class="topic" href="#/buscar?q=1" title="${esc(TOPIC_AREA)} · ${esc(TOPIC)} — pregunta y alcance">
+      <span class="topic-name"><span class="topic-t">${esc(TOPIC)}</span>${icon('chev', 12, 2.6)}</span>
       <span class="topic-q">${esc(st.question)}</span>
     </a>
     <nav class="nav" aria-label="Pasos">
-      ${STEPS.map(([k, label], i) => `<a href="#/${k}" class="${k === name ? 'on' : ''}" ${k === name ? 'aria-current="page"' : ''}><span class="num">${i + 1}</span>${label}${k === 'evaluar' && c.pre ? `<span class="badge" title="${c.pre} por leer">${c.pre}</span>` : ''}</a>`).join('')}
+      ${STEPS.map(([k, label], i) => `<a href="#/${k}" class="${k === name ? 'on' : ''}" ${k === name ? 'aria-current="page"' : ''}><span class="num">${i + 1}</span>${label}${k === 'evaluar' && c.pre ? `<span class="badge badge-pre" data-bump="pre" title="${c.pre} por leer">${glyph('pre', 11)}${c.pre}</span>` : ''}</a>`).join('')}
     </nav>
     <span class="grow"></span>
     <span class="top-wrap">
-      <button type="button" class="top-btn" data-tact="pop" data-v="avance" aria-expanded="${pop === 'avance'}" aria-haspopup="dialog" title="Avance de la revisión: ver detalle y bitácora"><span class="tf"><b>${f.found}</b> encontrados</span><span class="sep" aria-hidden="true">›</span><span class="tf"><b>${f.saved}</b> guardados</span><span class="sep" aria-hidden="true">›</span><span class="tf"><b>${f.inc}</b> incluidos</span>${icon('chev', 12, 2.2)}</button>
+      <button type="button" class="top-btn" data-tact="pop" data-v="avance" aria-expanded="${pop === 'avance'}" aria-haspopup="dialog" title="Avance de la revisión: ver detalle y bitácora"><span class="tf"><b>${f.found}</b> encontrados</span><span class="sep" aria-hidden="true">›</span><span class="tf"><b data-bump="saved">${f.saved}</b> guardados</span><span class="sep" aria-hidden="true">›</span><span class="tf"><b>${f.inc}</b> incluidos</span>${icon('chev', 12, 2.2)}</button>
       ${pop === 'avance' ? `<div class="top-pop" role="dialog" aria-label="Avance" data-aoi="Panel · Avance">${avanceHtml()}</div>` : ''}
     </span>
     <span class="top-wrap">
@@ -85,15 +87,20 @@ function route() {
 // El eye tracking se ejecuta fuera de la interfaz (eyetrack/, ver README). Con ?rec=<sesión> en la URL
 // se carga un registro invisible de lo que hay en pantalla; sin el parámetro no se carga nada.
 if (new URLSearchParams(location.search).has('rec')) {
-  // Buscar y Evaluar tienen dos pantallas cada uno: se registran por separado
+  // Buscar y Evaluar tienen varias pantallas: se registran por separado (evaluar-carga · -revision · -cierre)
   const recView = () => {
     const ui = S().ui;
-    if (currentName === 'evaluar' && ui.lecView === 'tabla') return 'evaluar-tabla';
+    if (currentName === 'evaluar' && evaluar.screen && evaluar.screen()) return 'evaluar-' + evaluar.screen();
     if (currentName === 'buscar' && ui.searched && !ui.qOpen) return 'buscar-resultados';
     return currentName || 'buscar';
   };
   import('./rec.js').then((m) => m.startRecorder({ getView: recView }));
 }
+// Pasar el puntero por una etiqueta «Guardado» ilumina el botón de Evaluar: muestra a dónde fue sin decirlo.
+// (El vuelo de «guardado» lo lanza la propia acción de guardar: shared.js › avisarGuardado.)
+const hintEval = (on) => document.querySelectorAll('[data-fly-to="evaluar"]').forEach((el) => el.classList.toggle('is-hint', on));
+document.addEventListener('pointerover', (ev) => { if (ev.target.closest && ev.target.closest('.dc-done .t-pre')) hintEval(true); });
+document.addEventListener('pointerout', (ev) => { if (ev.target.closest && ev.target.closest('.dc-done .t-pre')) hintEval(false); });
 store.subscribe(() => { renderTop(currentName); if (current && current.update) current.update(); });
 window.addEventListener('hashchange', route);
 route();

@@ -9,7 +9,7 @@
 //   5. Criterios (chips → popover) y fuentes
 //   6. Barra fija: asesor · estimación y avisos · Buscar
 import { store, S, yMin, querySig, querySnap, queryDirty } from '../store.js';
-import { SOURCES, AREA_TERMS, QUESTION_EXAMPLES } from '../data.js';
+import { SOURCES, AREA_TERMS, QUESTION_EXAMPLES, TOPIC_ID, TOPIC_LIST, setTopic } from '../data.js';
 import { htmlView, icon, esc, dbBadge, toast } from '../ui.js';
 import { reducedMotion } from '../camera.js';
 import {
@@ -263,13 +263,24 @@ function compactHtml() {
   </section>`;
 }
 
+// Tema de ejemplo: cada uno trae sus papers y su propio avance; cambiarlo recarga la app (data.js › setTopic)
+function topicPicker() {
+  const areas = [...new Set(TOPIC_LIST.map((t) => t.area))];
+  return `<label class="sel topic-pick" title="Cada tema tiene sus propios papers y guarda su avance por separado">
+    <span class="topic-pick-k">Tema de ejemplo</span>
+    <select data-input="topic" data-focus="topic" aria-label="Tema de ejemplo">${areas.map((a) => `<optgroup label="${esc(a)}">${TOPIC_LIST.filter((t) => t.area === a).map((t) => `<option value="${t.id}"${t.id === TOPIC_ID ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`).join('')}</select>${icon('chev', 14)}</label>`;
+}
+
 function render() {
   const st = S();
   if (st.ui.searched && !st.ui.qOpen) return compactHtml();
   return `<div class="home qwrap" data-scroll="home"><div class="home-in qhome">
     <section class="qcard" aria-label="Pregunta, consulta y alcance">
       <div class="qhead">
-        <label class="qcard-k" for="q-box">Pregunta de investigación</label>
+        <div class="qhead-row">
+          <label class="qcard-k" for="q-box">Pregunta de investigación</label>
+          ${topicPicker()}
+        </div>
         <textarea id="q-box" class="qbox" rows="1" data-input="question" data-focus="question" placeholder="${esc(EXAMPLES[0])}">${esc(st.question)}</textarea>
         <div id="q-interp" class="q-slot">${interpHtml()}</div>
       </div>
@@ -453,6 +464,7 @@ export default htmlView({
         const s = view.el.querySelector('#q-interp'); if (s) s.innerHTML = interpHtml();
       }, wasEmpty || !v.trim() ? 0 : 280);
     },
+    topic: (v) => setTopic(v),
     yrLive: (v, d, ev, view) => { local.yrDraft = String(2026 - +v); const l = view.el.querySelector('[data-yr-label]'); if (l) l.textContent = v; }
   },
   mount(view) {

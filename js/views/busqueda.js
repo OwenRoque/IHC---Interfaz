@@ -5,11 +5,11 @@
 import { store, S, P, yMin, counts } from '../store.js';
 import { RESULTS, SOURCES, KEY_PAPERS, DUPLICATES, EXTRA } from '../data.js';
 import { htmlView, icon, esc, dbBadge, highlight, glyph } from '../ui.js';
-import { decisionHtml, onDecision, closeDecisionMenu, dc, abstractOf, typing } from '../shared.js';
+import { decisionHtml, onDecision, closeDecisionMenu, dc, abstractOf, typing, stepBtn } from '../shared.js';
 
 const local = { tab: 'all', dups: false, split: {}, open: null, cur: 0 };
 const stateOf = (id) => (S().results[id] || 'sin').split(':')[0];
-const hintOf = (r) => { const p = P[r.id], a = S().alcance; return r.topic === 'voz' && a.out.voz ? 'Tema' : p.year < yMin() ? 'Año' : !a.type[p.type] ? 'Tipo' : 'Tema'; };
+const hintOf = (r) => { const p = P[r.id], a = S().alcance; return r.out && a.out[r.out] ? 'Tema' : p.year < yMin() ? 'Año' : !a.type[p.type] ? 'Tipo' : 'Tema'; };
 
 function rows() {
   return RESULTS.filter((r) => local.tab === 'all' || r.src.includes(local.tab));
@@ -22,7 +22,7 @@ const srcList = (src) => src.split('').map((l) => SRC_NAME[l]).join(', ');
 // El único color es el aviso de «fuera del alcance», que previene incluir lo que no cumple.
 function rowHtml(r, i) {
   const st = S(), a = st.alcance, p = P[r.id], k = stateOf(r.id);
-  const fails = [p.year < yMin() ? 'año' : '', !a.type[p.type] ? 'tipo' : '', r.topic === 'voz' && a.out.voz ? 'tema (voz)' : ''].filter(Boolean);
+  const fails = [p.year < yMin() ? 'año' : '', !a.type[p.type] ? 'tipo' : '', r.out && a.out[r.out] ? `tema (${r.out})` : ''].filter(Boolean);
   const accState = p.acc === 'locked' ? (st.access[r.id] || 'locked') : 'open';
   const acc = accState === 'locked' ? `<span>${icon('lock', 14)}De pago</span>` : accState === 'asked' ? `<span>${icon('mail', 14)}Pedido al autor</span>` : `<span>Texto en ${accState === 'found' ? 'arXiv' : esc(p.acc)}</span>`;
   const nSrc = r.src.length;
@@ -65,11 +65,10 @@ function render() {
       ${local.dups ? `<div class="dups">${DUPLICATES.map(([src, id], i) => `<div class="dup-row"><span class="grow">${esc(P[id].title)}</span><span class="muted">${esc(srcList(src))}</span><button type="button" class="btn btn-sm" data-act="split" data-i="${i}">${local.split[i] ? 'Unir' : 'Separar'}</button></div>`).join('')}</div>` : ''}
       ${list.map(rowHtml).join('')}
     </div>
-    <div class="res-foot" data-aoi="Resultados · pie">
-      <span class="grow"></span>
-      <a class="btn" href="#/explorar">${icon('branch', 16)}Explorar desde un paper</a>
-      <a class="btn btn-primary" href="#/evaluar">${c.pre ? `Evaluar ${c.pre} guardado${c.pre === 1 ? '' : 's'}` : 'Ir a Evaluar'}${icon('right', 16)}</a>
-    </div>`;
+    <nav class="step-corner" aria-label="Siguiente paso" data-aoi="Resultados · pie">
+      ${stepBtn(2, { label: 'Explorar desde un paper' })}
+      ${stepBtn(3, { primary: true, count: c.pre })}
+    </nav>`;
 }
 
 let offKeys = null;

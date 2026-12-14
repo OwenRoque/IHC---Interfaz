@@ -4,10 +4,10 @@
 // · Interpretación IA (simulada, por reglas): qué se entendió de la pregunta y qué propone, pendiente de confirmar.
 // · Estimación de resultados y diagnóstico de criterios demasiado restrictivos.
 import { S, initial } from './store.js';
-import { AREA_TERMS, QUESTION_EXAMPLES } from './data.js';
+import { AREA_TERMS, QUESTION_EXAMPLES, OUT_TERM as TOPIC_OUT, TOPIC_RULES } from './data.js';
 import { esc } from './ui.js';
 
-export const OUT_TERM = { voz: 'speech', 'restauración': 'restoration', 'generación': 'music generation' };
+export const OUT_TERM = TOPIC_OUT;      // clave del criterio «Excluir» → término NOT (depende del tema)
 export const conceptName = (i, c) => (c && c.name) || ['Tema', 'Método'][i] || `Concepto ${i + 1}`;
 
 // ---------- preguntas de ejemplo: cada una trae su consulta generada y sus sugerencias ----------
@@ -75,22 +75,11 @@ export function pillsReadonly(st = S()) {
 
 // ---------- interpretación IA de la pregunta (simulada) ----------
 // Cada regla dice qué frase de la pregunta se reconoce y en qué se traduce dentro de la consulta.
-const RULES = [
-  { re: /fuentes musicales|separaci[oó]n de (fuentes|m[uú]sica)|source separation/i, kind: 'term', c: 0, t: 'music source separation' },
-  { re: /desmezcl\w*|demix\w*/i, kind: 'term', c: 0, t: 'music demixing' },
-  { re: /\bstems?\b|\bpistas\b/i, kind: 'term', c: 0, t: 'stem separation' },
-  { re: /aprendizaje profundo|deep learning/i, kind: 'term', c: 1, t: 'deep learning' },
-  { re: /redes? neuronal(es)?|neural networks?/i, kind: 'term', c: 1, t: 'neural network' },
-  { re: /transformers?/i, kind: 'term', c: 1, t: 'transformer*' },
-  { re: /u-?nets?/i, kind: 'term', c: 1, t: 'U-Net' },
-  { re: /convolucional(es)?|\bcnn\b/i, kind: 'term', c: 1, t: 'convolutional' },
-  { re: /difusi[oó]n|diffusion/i, kind: 'term', c: 1, t: 'diffusion model' },
-  { re: /\bmejor(es)?\b|compar\w*|rendimiento|desempe[nñ]o/i, kind: 'concept', id: 'eval', name: 'Evaluación', terms: ['SDR', 'MUSDB18', 'benchmark'] },
-  { re: /\b(sin|excepto|salvo)\s+(la\s+)?voz|voz hablada/i, kind: 'not', out: 'voz' },
-  { re: /\b(sin|excepto|salvo)\s+(la\s+)?restauraci[oó]n/i, kind: 'not', out: 'restauración' },
+// Las de términos, «Evaluación» y exclusiones vienen del tema (data.js › TOPIC_RULES); las de años son comunes.
+const RULES = TOPIC_RULES.concat([
   { re: /[uú]ltimos?\s+(\d{1,2})\s+a[nñ]os/i, kind: 'yr', yr: (m) => String(+m[1]) },
   { re: /desde\s+(?:el\s+)?(20\d\d)/i, kind: 'yr', yr: (m) => String(Math.max(1, 2026 - +m[1])) }
-];
+]);
 
 export function interpret(st = S()) {
   const q = st.question || '', out = [];

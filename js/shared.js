@@ -4,9 +4,65 @@
 //   E4 · Avance: embudo + bitácora (barra superior)
 //   E7 · Asesor: alcance y dudosos por enviar, respuestas y resueltos (barra superior)
 import { store, S, P, analyze, alcanceOf, isFoundational, counts, idsWith, discardReasons, sinTexto, readable, relOf, advResponses, advToSend, advWaiting, colOf } from './store.js';
-import { documentFor, EXTRA, SEARCH_LOG, AREA_TERMS, TERM_GAIN } from './data.js';
-import { icon, esc, glyph, toast, download, STATE_LABEL, dbBadge } from './ui.js';
+import { documentFor, EXTRA, SEARCH_LOG, AREA_TERMS, TERM_GAIN, LOG_VERSIONS } from './data.js';
+import { icon, esc, glyph, toast, download, STATE_LABEL, dbBadge, flyTo, bump } from './ui.js';
 import { alcDiff } from './query.js';
+
+// ======================================================================
+// E8 · Botones de paso: pasar a la etapa siguiente o volver a la anterior (Buscar y Explorar).
+// Llevan el número del paso, igual que la barra superior, para que se lean como «cambiar de etapa» y no como
+// una acción más de la lista. Lo guardado no se explica con texto: el botón de Evaluar muestra el mismo distintivo
+// que la etiqueta «Guardado» de cada fila (glifo de por leer + número), el paper vuela hasta él al guardarlo
+// (main.js › avisarGuardado) y, al pasar el puntero por una etiqueta «Guardado», el botón se ilumina.
+// ======================================================================
+const STEP = { 1: ['buscar', 'Buscar'], 2: ['explorar', 'Explorar'], 3: ['evaluar', 'Evaluar'] };
+export function stepBtn(n, o = {}) {
+  const [k, name] = STEP[n], label = o.label || name;
+  const what = `${o.back ? 'Volver al' : 'Ir al'} paso ${n} · ${name}${o.count ? ` (${o.count} por leer)` : ''}`;
+  return `<a class="step-btn${o.primary ? ' is-primary' : ''}${o.back ? ' is-back' : ''}" href="#/${k}"${n === 3 ? ' data-fly-to="evaluar"' : ''} title="${esc(what)}" aria-label="${esc(what)}">
+    ${o.back ? icon('left', 16, 2.4) : ''}<span class="step-num">${n}</span><span class="step-name">${esc(label)}</span>
+    ${o.count ? `<span class="step-count" data-bump="pre">${glyph('pre', 13)}${o.count}</span>` : ''}
+    ${o.back ? '' : icon('right', 18, 2.4)}</a>`;
+}
+
+// ======================================================================
+// Dónde queda lo guardado. Si ya estaba en la colección no cambia de pestaña (sigue en Incluidos, Dudosos…);
+// si es nuevo va a Evaluar › Por leer, salvo que no tenga texto abierto: entonces queda en Avance (pedir al autor).
+const TAB = { pre: 'Por leer', inc: 'Incluidos', dud: 'Dudosos', des: 'Descartados' };
+const destOf = (id) => { const k = colOf(id); return k && (k !== 'pre' || readable(id)) ? 'evaluar' : 'avance'; };
+export function savedWhere(id) {
+  const k = colOf(id);
+  if (k && k !== 'pre') return `ya está en <b>Evaluar › ${TAB[k]}</b>`;
+  return readable(id) ? 'guardado en <b>Evaluar › Por leer</b>' : 'guardado sin texto abierto: pídelo al autor en <b>Avance</b>';
+}
+
+// Vuelo de «guardado»: lo lanza cada acción de guardar (también al volver a guardar algo que ya estaba en la
+// colección), desde el control pulsado hasta donde quedó, y hace latir los contadores de ese destino.
+let lastSave = null;
+document.addEventListener('click', (ev) => {
+  const t = ev.target.closest && ev.target.closest('[data-act="dec"][data-v="pre"], [data-act="saveAll"], [data-act="saveOne"]');
+  if (t) lastSave = { r: t.getBoundingClientRect(), at: Date.now() };
+}, true);
+document.addEventListener('keydown', (ev) => {   // G en la lista de resultados
+  if (ev.key.toLowerCase() !== 'g' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const row = document.querySelector('.res.cur .res-dec');
+  if (row) lastSave = { r: row.getBoundingClientRect(), at: Date.now() };
+}, true);
+const visible = (el) => !!el && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
+export function avisarGuardado(ids) {
+  const dest = ids.some((id) => destOf(id) === 'evaluar') ? 'evaluar' : 'avance';
+  const from = lastSave && Date.now() - lastSave.at < 1500 ? lastSave.r : null;
+  lastSave = null;
+  requestAnimationFrame(() => {
+    const top = document.getElementById('topbar');
+    const target = dest === 'avance' ? top.querySelector('[data-v="avance"]')
+      : [...document.querySelectorAll('[data-fly-to="evaluar"]')].find(visible) || top.querySelector('.nav a[href="#/evaluar"]');
+    flyTo(from, target).then(() => {
+      const sel = dest === 'avance' ? '[data-v="avance"], [data-bump="saved"]' : '[data-fly-to="evaluar"], [data-bump="pre"], [data-bump="saved"]';
+      document.querySelectorAll(sel).forEach((el) => { if (visible(el)) bump(el); });
+    });
+  });
+}
 
 // ======================================================================
 // E3 · Control de decisión
@@ -79,7 +135,8 @@ export function decide(id, v, o = {}) {
     });
     if (v === 'sin') { setRes('sin'); return true; }
     setRes(v === 'des' ? 'des:' + (o.m || 'Tema') : 'pre');
-    toast(v === 'pre' ? `«${esc(P[id].short)}» guardado para evaluar` : `«${esc(P[id].short)}» descartado · ${esc(o.m || 'Tema')}`,
+    if (v === 'pre') avisarGuardado([id]);
+    toast(v === 'pre' ? `«${esc(P[id].short)}» ${savedWhere(id)}` : `«${esc(P[id].short)}» descartado · ${esc(o.m || 'Tema')}`,
       { icon: v === 'pre' ? 'bookmark' : 'x', ms: 4000, undo: () => store.update((s) => { s.results[id] = prev; if (prevCol) s.col[id] = prevCol; else if (s.col[id] && s.origin[id] === 'base') delete s.col[id]; }) });
     return true;
   }
@@ -89,7 +146,7 @@ export function decide(id, v, o = {}) {
     return false;
   }
   const prev = { col: st.col[id], origin: st.origin[id], note: st.notes[id], dud: st.duds[id] };
-  if (prev.col === v && v !== 'des') return false;
+  if (prev.col === v && v !== 'des') { if (v === 'pre') avisarGuardado([id]); return false; }   // ya estaba: igual muestra dónde
   let note = '';
   if (v === 'des') { const n = an.noteFor('des'), m = o.m || motiveHint(id); note = n.includes(`· ${m}:`) ? n : `Descartar · ${m}: decisión del tesista.`; }
   else if (v !== 'pre') note = an.noteFor(v);
@@ -100,7 +157,8 @@ export function decide(id, v, o = {}) {
     delete s.noteMine[id];
     if (v !== 'dud') delete s.duds[id];
   });
-  toast(`«${esc(P[id].short)}» · ${STATE_LABEL[v]}`, { icon: v === 'des' ? 'x' : 'check', ms: 4000, undo: () => store.update((s) => {
+  if (v === 'pre') avisarGuardado([id]);
+  toast(v === 'pre' ? `«${esc(P[id].short)}» ${savedWhere(id)}` : `«${esc(P[id].short)}» · ${STATE_LABEL[v]}`, { icon: v === 'des' ? 'x' : 'check', ms: 4000, undo: () => store.update((s) => {
     if (prev.col) s.col[id] = prev.col; else { delete s.col[id]; delete s.origin[id]; }
     if (prev.note) s.notes[id] = prev.note; else delete s.notes[id];
     if (prev.dud) s.duds[id] = prev.dud;
@@ -156,7 +214,7 @@ export function funnel() {
 export function avanceHtml() {
   const st = S(), f = funnel(), r = discardReasons();
   const rows = [['Encontrados', f.found, 'var(--line2)'], ['Únicos', f.unique, 'var(--line2)'], ['Guardados', f.saved, 'var(--ink4)'], ['Leídos', f.read, 'var(--ink4)'], ['Incluidos', f.inc, 'var(--v700)']];
-  const versions = [{ when: '21 nov', t: 'Búsqueda v1 · S I G', n: '206' }, { when: '22 nov', t: 'v2 · + music demixing', n: '+12' }]
+  const versions = LOG_VERSIONS.slice()
     .concat(st.qHist.map((h, i) => ({ when: 'hoy', t: `v${3 + i} · consulta actualizada`, n: i === st.qHist.length - 1 ? String(st.qN) : '' })));
   const seeds = st.seeds.map((s) => {
     const gain = Object.keys(st.origin).filter((id) => st.origin[id] === s.id).length;

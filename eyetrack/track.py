@@ -175,6 +175,7 @@ def main() -> None:
     ap.add_argument("--participante", required=True, help="código anónimo, p. ej. P01 (nunca el nombre)")
     ap.add_argument("--attempt", type=int, help="número de intento de este participante (def. el siguiente libre: 1, 2…)")
     ap.add_argument("--vista", default="buscar", help="vista con la que abre la app (buscar, explorar, evaluar)")
+    ap.add_argument("--tema", help="tema de ejemplo con el que abre la app (mss, se-defectos, ml-peft…; ver README)")
     ap.add_argument("--url", default="http://localhost:5180")
     ap.add_argument("--camara", type=int, default=0)
     ap.add_argument("--pasadas", type=int, default=2, choices=[1, 2, 3], help="pasadas por los 9 puntos (def. 2)")
@@ -220,7 +221,8 @@ def main() -> None:
     d.mkdir(parents=True, exist_ok=True)
     (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     if not a.no_abrir:
-        webbrowser.open(f"{a.url}/?rec={sid}#/{a.vista}")
+        tema = f"&tema={a.tema}" if a.tema else ""
+        webbrowser.open(f"{a.url}/?rec={sid}{tema}#/{a.vista}")
     print(f"\nGrabando {sid}. Pon el navegador a pantalla completa (F11) y realiza las tareas.\nCtrl+C aquí para terminar.\n")
 
     shooter = Shooter(d); shooter.start()

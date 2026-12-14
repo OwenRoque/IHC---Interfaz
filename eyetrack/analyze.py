@@ -28,7 +28,8 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 APP_DIST = HERE / "informe-app" / "dist"
 VIEW_LABEL = {"buscar": "Buscar", "buscar-resultados": "Buscar · Resultados", "explorar": "Explorar",
-              "evaluar": "Evaluar", "evaluar-tabla": "Evaluar · Comparar"}
+              "evaluar": "Evaluar", "evaluar-tabla": "Evaluar · Comparar", "evaluar-carga": "Evaluar · Revisión de la IA",
+              "evaluar-revision": "Evaluar · Revisar paper", "evaluar-cierre": "Evaluar · Cierre"}
 
 
 # ---------------------------------------------------------------- carga

@@ -1,9 +1,9 @@
 // Estado global del prototipo (se guarda en localStorage para que la demo sobreviva a recargas)
 import * as D from './data.js';
 
-const KEY = 'wayfinder-v4-demo-1';
+const KEY = D.STORE_KEY;                // una clave por tema: cada tema guarda su propio avance
 
-const ALCANCE0 = () => ({ yr: '5', found: true, lang: { EN: true, ES: true }, type: { Revista: true, Conferencia: true, Tesis: true }, out: { voz: true, 'restauración': true }, qual: { pares: true, cit: true } });
+const ALCANCE0 = () => ({ yr: '5', found: true, lang: { EN: true, ES: true }, type: { Revista: true, Conferencia: true, Tesis: true }, out: Object.fromEntries(D.INITIAL.outOn.map((k) => [k, true])), qual: { pares: true, cit: true } });
 
 export function initial() {
   return {
@@ -13,18 +13,15 @@ export function initial() {
     alcRev: 'ok',                       // ok | changed | sent
     // Consulta: el concepto 1 suma además los términos del área marcados en `terms`; los NOT salen de alcance.out + extraNot
     query: {
-      concepts: [
-        { terms: ['music source separation'] },
-        { terms: ['deep learning', 'neural network', 'transformer*'], op: 'AND' }
-      ],
-      extraNot: [], dismissed: {},
+      concepts: JSON.parse(JSON.stringify(D.INITIAL.concepts)),
+      extraNot: D.INITIAL.extraNot.slice(), dismissed: {},
       tray: [],                         // sugerencias creadas por el usuario
       preset: 0                         // pregunta de ejemplo cuya consulta y sugerencias están activas
     },
     fuentes: { S: true, I: true, G: true, C: false, A: false },
-    terms: { 'music demixing': true },
+    terms: Object.assign({}, D.INITIAL.terms),
     results: Object.assign({}, D.INITIAL_RESULTS),
-    access: { cmp: 'locked' },          // locked | asked | found | none
+    access: Object.assign({}, D.INITIAL.access),          // locked | asked | found | none
     col: Object.assign({}, D.INITIAL_COL),
     origin: Object.assign({}, D.INITIAL_ORIGIN),
     seeds: D.INITIAL_SEEDS.map((s) => Object.assign({}, s)),
@@ -32,14 +29,16 @@ export function initial() {
     noteMine: {},
     ov: {}, alcOv: {}, exc: {}, just: {},
     q: { cols: D.DEFAULT_COLS.slice(), defs: {}, custom: {}, ext: {}, dirty: {}, n: 0, saved: { resp: true, arq: true, datos: true, cal: true, lim: true } },
-    duds: { drum: 'resp:inc' },         // id → sent | resp:inc | resp:des (asesor)
-    advLog: [{ t: 'Alcance v1 · aprobado', d: '20 nov' }, { t: 'Défossez 2019 ◆ · aceptado como fundacional', d: '22 nov' }],
+    duds: Object.assign({}, D.INITIAL.duds),         // id → sent | resp:inc | resp:des (asesor)
+    advLog: D.INITIAL.advLog.map((x) => Object.assign({}, x)),
     qSig: null, qHist: [], qN: 206,     // firma de la consulta buscada, versiones anteriores y resultados
     sugHidden: {},
     watch: true,
     flowSaved: true,
     pos: { map: {}, tree: {}, sel: {} },
-    ui: { lecView: 'ficha', lecTab: 'pre', lecCur: 'grais', mapSeed: 'lu', searched: false, qOpen: false }
+    // Evaluar: fase (saved → loading → ready), criterios en texto libre, papers evaluados por la IA y decisiones
+    ev: { crit: null, phase: 'saved', ids: [], load: null, dec: {}, orig: {}, res: {}, pdf: {}, hist: [], finished: false },
+    ui: { lecView: 'ficha', lecTab: 'pre', lecCur: D.INITIAL.lecCur, mapSeed: D.INITIAL.mapSeed, searched: false, qOpen: false }
   };
 }
 
