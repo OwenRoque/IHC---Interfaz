@@ -1,4 +1,4 @@
-// Enrutador, barra superior y ciclo de vida de las vistas (v4: 3 pasos + paneles compartidos)
+// Enrutador, barra superior y ciclo de vida de las vistas (v4: navegación por papers + paneles compartidos)
 import { store, counts, S } from './store.js';
 import { TOPIC, TOPIC_ID, TOPIC_AREA } from './data.js';
 import { icon, esc, glyph, toast } from './ui.js';
@@ -10,7 +10,9 @@ import { avanceHtml, asesorHtml, topAction, funnel, advBadge } from './shared.js
 const VIEWS = { buscar, explorar, evaluar };
 // Rutas de la v3 que siguen funcionando (enlaces guardados): apuntan al paso que las reemplaza
 const ALIAS = { inicio: 'buscar', busqueda: 'buscar', mapa: 'explorar', arbol: 'explorar', lectura: 'evaluar', seleccion: 'evaluar' };
-const STEPS = [['buscar', 'Buscar'], ['explorar', 'Explorar'], ['evaluar', 'Evaluar']];
+// Sin pasos numerados: la barra navega por los papers (encontrados › guardados › incluidos), no por etapas.
+// Explorar no tiene entrada propia: se abre desde un paper («Explorar desde un paper», «Ver relacionados»).
+const navOn = (name) => (name === 'buscar' ? 'found' : name === 'evaluar' ? (/[?&]paso=cierre\b/.test(location.hash) ? 'inc' : 'saved') : '');
 
 document.title = `Wayfinder · ${TOPIC}`;
 document.documentElement.dataset.tema = TOPIC_ID;
@@ -33,12 +35,12 @@ function renderTop(name) {
       <span class="topic-name"><span class="topic-t">${esc(TOPIC)}</span>${icon('chev', 12, 2.6)}</span>
       <span class="topic-q">${esc(st.question)}</span>
     </a>
-    <nav class="nav" aria-label="Pasos">
-      ${STEPS.map(([k, label], i) => `<a href="#/${k}" class="${k === name ? 'on' : ''}" ${k === name ? 'aria-current="page"' : ''}><span class="num">${i + 1}</span>${label}${k === 'evaluar' && c.pre ? `<span class="badge badge-pre" data-bump="pre" title="${c.pre} por leer">${glyph('pre', 11)}${c.pre}</span>` : ''}</a>`).join('')}
-    </nav>
     <span class="grow"></span>
+    <nav class="pnav" aria-label="Tus papers">
+      ${[['found', '#/buscar', f.found, 'encontrados', ''], ['saved', '#/evaluar', f.saved, 'guardados', ' data-bump="saved"'], ['inc', '#/evaluar?paso=cierre', f.inc, 'incluidos', '']].map(([k, href, n, label, bmp], i) => `${i ? '<span class="sep" aria-hidden="true">›</span>' : ''}<a href="${href}" aria-label="${n} ${label}${k === 'saved' && c.pre ? `, ${c.pre} por leer` : ''}" class="${navOn(name) === k ? 'on' : ''}"${navOn(name) === k ? ' aria-current="page"' : ''}${k === 'saved' ? ' data-fly-to="evaluar"' : ''}><b${bmp}>${n}</b>${label}${k === 'saved' && c.pre ? `<span class="badge badge-pre" data-bump="pre" title="${c.pre} por leer">${glyph('pre', 11)}${c.pre}</span>` : ''}</a>`).join('')}
+    </nav>
     <span class="top-wrap">
-      <button type="button" class="top-btn" data-tact="pop" data-v="avance" aria-expanded="${pop === 'avance'}" aria-haspopup="dialog" title="Avance de la revisión: ver detalle y bitácora"><span class="tf"><b>${f.found}</b> encontrados</span><span class="sep" aria-hidden="true">›</span><span class="tf"><b data-bump="saved">${f.saved}</b> guardados</span><span class="sep" aria-hidden="true">›</span><span class="tf"><b>${f.inc}</b> incluidos</span>${icon('chev', 12, 2.2)}</button>
+      <button type="button" class="icon-btn top-ico" data-tact="pop" data-v="avance" aria-expanded="${pop === 'avance'}" aria-haspopup="dialog" title="Avance y bitácora" aria-label="Avance y bitácora">${icon('clock', 17)}</button>
       ${pop === 'avance' ? `<div class="top-pop" role="dialog" aria-label="Avance" data-aoi="Panel · Avance">${avanceHtml()}</div>` : ''}
     </span>
     <span class="top-wrap">

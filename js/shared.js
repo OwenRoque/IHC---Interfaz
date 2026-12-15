@@ -10,17 +10,17 @@ import { alcDiff } from './query.js';
 
 // ======================================================================
 // E8 · Botones de paso: pasar a la etapa siguiente o volver a la anterior (Buscar y Explorar).
-// Llevan el número del paso, igual que la barra superior, para que se lean como «cambiar de etapa» y no como
-// una acción más de la lista. Lo guardado no se explica con texto: el botón de Evaluar muestra el mismo distintivo
+// Sin número de paso (la interfaz no nombra ni numera las etapas); la flecha y el estilo los distinguen de
+// las acciones de la lista. Lo guardado no se explica con texto: el botón de Evaluar muestra el mismo distintivo
 // que la etiqueta «Guardado» de cada fila (glifo de por leer + número), el paper vuela hasta él al guardarlo
 // (main.js › avisarGuardado) y, al pasar el puntero por una etiqueta «Guardado», el botón se ilumina.
 // ======================================================================
 const STEP = { 1: ['buscar', 'Buscar'], 2: ['explorar', 'Explorar'], 3: ['evaluar', 'Evaluar'] };
 export function stepBtn(n, o = {}) {
   const [k, name] = STEP[n], label = o.label || name;
-  const what = `${o.back ? 'Volver al' : 'Ir al'} paso ${n} · ${name}${o.count ? ` (${o.count} por leer)` : ''}`;
+  const what = `${o.back ? 'Volver a ' : ''}${label}${o.count ? ` (${o.count} por leer)` : ''}`;
   return `<a class="step-btn${o.primary ? ' is-primary' : ''}${o.back ? ' is-back' : ''}" href="#/${k}"${n === 3 ? ' data-fly-to="evaluar"' : ''} title="${esc(what)}" aria-label="${esc(what)}">
-    ${o.back ? icon('left', 16, 2.4) : ''}<span class="step-num">${n}</span><span class="step-name">${esc(label)}</span>
+    ${o.back ? icon('left', 16, 2.4) : ''}<span class="step-name">${esc(label)}</span>
     ${o.count ? `<span class="step-count" data-bump="pre">${glyph('pre', 13)}${o.count}</span>` : ''}
     ${o.back ? '' : icon('right', 18, 2.4)}</a>`;
 }

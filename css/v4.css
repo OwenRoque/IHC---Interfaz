@@ -814,3 +814,21 @@ b[data-bump] { display: inline-block; }
   .wf-spin { animation-duration: 2s; }
   .wf-lbar > span { transition: none; }
 }
+
+/* ===== v4.7 · Barra sin pasos: se navega por los papers (encontrados › guardados › incluidos) ===== */
+.pnav { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: var(--raised); }
+.pnav a { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border-radius: 8px; color: var(--ink3); font-size: 13px; text-decoration: none; white-space: nowrap; transition: background-color .15s var(--ease), color .15s var(--ease); }
+.pnav a b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pnav a:hover { background: rgba(255, 255, 255, .7); color: var(--ink); }
+.pnav a.on { background: #fff; color: var(--v700); box-shadow: 0 1px 2px rgba(28, 27, 25, .14); }
+.pnav a.on b { color: var(--v700); }
+.pnav a:focus-visible { outline: 3px solid var(--v500); outline-offset: 1px; }
+.pnav .sep { color: var(--ink4); font-size: 13px; }
+.pnav .badge-pre { gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; background: #fff; color: var(--ink); font-size: 12px; }
+.pnav a.on .badge-pre { background: var(--v100); color: var(--v700); }
+.top-ico { width: 36px; height: 36px; border-radius: 9px; color: var(--ink2); }
+.top-ico:hover, .top-ico[aria-expanded="true"] { background: var(--v50); border-color: var(--v300); color: var(--v700); }
+/* sin número de paso en los botones de transición */
+.step-btn { padding-left: 16px; }
+.step-btn.is-back { padding-left: 10px; }
+@media (max-width: 1180px) { .pnav a { padding: 0 8px; font-size: 0; gap: 4px; } .pnav a b { font-size: 13px; } .pnav .badge-pre { font-size: 12px; } }
