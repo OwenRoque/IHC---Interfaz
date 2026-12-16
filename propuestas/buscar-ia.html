@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayfinder · Buscar con la IA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<style>
+/* Tokens de Wayfinder v4.1 (css/styles.css): neutros piedra y el violeta del logo como único acento */
+:root {
+  --v900: #2A1C73; --v700: #3E2A9E; --v500: #6E5CD0; --v300: #C9C2E8; --v100: #EEEBFA; --v50: #F6F5F2;
+  --ink: #1C1B19; --ink2: #44403C; --ink3: #57534E; --ink4: #78716C;
+  --line: #E7E5E1; --line2: #D6D3CD; --bg: #F6F5F2; --raised: #EFEEEA;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.45 Inter, system-ui, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--v500); outline-offset: 2px; }
+.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* barra superior */
+.top { height: 58px; display: flex; align-items: center; gap: 10px; padding: 0 18px; background: #fff; border-bottom: 1px solid var(--line); }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 17px; color: var(--v700); }
+.grow { flex: 1; }
+[hidden] { display: none !important; }
+.icon-btn { width: 34px; height: 34px; display: inline-grid; place-items: center; border: 1px solid var(--line2); border-radius: 8px; background: #fff; }
+.icon-btn:hover { background: var(--v50); border-color: var(--v300); }
+
+/* ---------- 0 · solo el prompt ---------- */
+.start { min-height: calc(100vh - 58px); display: grid; place-items: center; padding: 24px; }
+.start-in { width: min(680px, 100%); display: flex; flex-direction: column; gap: 18px; }
+.start h1 { margin: 0; font: 600 30px/1.2 "Source Serif 4", Georgia, serif; letter-spacing: -.01em; text-align: center; }
+.composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 10px 10px 16px; background: #fff; border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 8px 24px rgba(28,27,25,.06); }
+.composer:focus-within { border-color: var(--v500); box-shadow: 0 0 0 3px var(--v100); }
+.composer textarea { flex: 1; border: 0; outline: 0; resize: none; background: transparent; padding: 7px 0; max-height: 160px; overflow: hidden; }
+.start .composer textarea { font-size: 17px; }
+.send { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border: 0; border-radius: 10px; background: var(--v700); color: #fff; }
+.send:hover { background: var(--v900); }
+.send:disabled { background: var(--raised); color: var(--ink4); cursor: default; }
+.examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.ex { border: 1px solid var(--line2); background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 13px; color: var(--ink2); text-align: left; }
+.ex:hover { border-color: var(--v300); background: var(--v50); color: var(--v700); }
+
+/* ---------- 1 · conversación + filtros ---------- */
+.work { height: calc(100vh - 58px); display: grid; grid-template-columns: minmax(320px, 400px) 1fr; }
+.chat { display: flex; flex-direction: column; min-height: 0; background: #fff; border-right: 1px solid var(--line); }
+.thread { flex: 1; overflow: auto; padding: 20px 18px 8px; display: flex; flex-direction: column; gap: 14px; }
+.msg-u { align-self: flex-end; max-width: 88%; background: var(--raised); border-radius: 14px 14px 4px 14px; padding: 9px 13px; }
+.msg-ai { display: flex; gap: 10px; align-items: flex-start; }
+.ai-av { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--v100); color: var(--v700); }
+.ai-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 3px; }
+.diff { display: flex; flex-wrap: wrap; gap: 5px; }
+.d { display: inline-block; line-height: 24px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 9px; border-radius: 7px; font-size: 12.5px; background: var(--v50); border: 1px solid var(--line); color: var(--ink2); }
+.d b { font-weight: 600; color: var(--ink4); font-size: 11.5px; margin-right: 5px; }
+.d.d-add { color: var(--v700); background: #fff; border-color: var(--v300); }
+.d.d-rm { color: var(--ink4); text-decoration: line-through; }
+.prop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border: 1px dashed var(--v300); border-radius: 10px; }
+.prop .d { border-style: dashed; background: #fff; color: var(--v700); }
+.prop-k { font-size: 12px; font-weight: 600; color: var(--ink3); margin-right: 2px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); background: #fff; font-size: 12.5px; font-weight: 600; }
+.btn:hover { border-color: var(--v300); background: var(--v50); }
+.btn.pri { background: var(--v700); border-color: var(--v700); color: #fff; }
+.btn.pri:hover { background: var(--v900); }
+.btn.quiet { border-color: transparent; color: var(--ink3); }
+.ai-tools { display: flex; gap: 6px; }
+.done-tag { font-size: 12px; color: var(--ink4); }
+.msg-ai.undone .diff { opacity: .5; }
+.msg-ai.undone .d { text-decoration: line-through; }
+.typing { display: inline-flex; gap: 4px; padding: 10px 0; }
+.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--v300); animation: dot 1s infinite; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 10px; }
+.qr { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--v300); background: #fff; color: var(--v700); font-size: 12.5px; font-weight: 500; }
+.qr:hover { background: var(--v100); }
+.chat .composer { margin: 0 14px 14px; box-shadow: none; }
+
+.panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.panel-sc { flex: 1; overflow: auto; padding: 24px clamp(16px, 4vw, 48px); }
+.card { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; }
+.sec { padding: 16px 20px; }
+.sec + .sec { border-top: 1px solid var(--line); }
+.sec-k { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--ink3); }
+.row { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; padding: 6px 0 6px 10px; margin-left: -10px; border-left: 3px solid transparent; border-radius: 0 8px 8px 0; transition: background .6s var(--ease), border-color .6s var(--ease); }
+.row.chg { border-left-color: var(--v500); background: linear-gradient(90deg, var(--v100), transparent 70%); }
+.row-k { padding-top: 5px; font-size: 13px; color: var(--ink3); display: flex; align-items: center; gap: 6px; }
+.op { font-size: 10.5px; font-weight: 600; color: var(--ink4); letter-spacing: .02em; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.or { font-size: 12px; color: var(--ink4); }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 6px 0 11px; border-radius: 8px; background: var(--raised); font-size: 13px; }
+.chip.new { background: var(--v100); color: var(--v900); animation: pop .5s var(--ease); }
+.chip.not { background: #fff; border: 1px solid var(--line2); }
+@keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
+.x { width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--ink4); padding: 0; }
+.x:hover { background: rgba(0,0,0,.07); color: var(--ink); }
+.add { width: 30px; height: 30px; display: grid; place-items: center; border: 1px dashed var(--line2); border-radius: 8px; background: #fff; color: var(--ink3); padding: 0; }
+.add:hover { border-color: var(--v500); color: var(--v700); }
+.add-in { height: 30px; width: 170px; padding: 0 10px; border: 1px solid var(--v500); border-radius: 8px; outline: 0; box-shadow: 0 0 0 3px var(--v100); }
+.tg { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); background: #fff; font-size: 13px; color: var(--ink2); }
+.tg:hover { border-color: var(--v300); }
+.tg.on { background: var(--v700); border-color: var(--v700); color: #fff; font-weight: 500; }
+.tg.on.new { animation: pop .5s var(--ease); }
+
+.foot { display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 14px clamp(16px, 4vw, 48px); background: #fff; border-top: 1px solid var(--line); }
+.est { font-size: 14px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.est strong { color: var(--ink); font-weight: 600; }
+.go { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 22px; border: 0; border-radius: 11px; background: var(--v700); color: #fff; font-size: 15px; font-weight: 600; }
+.go:hover { background: var(--v900); }
+.go:disabled { background: var(--raised); color: var(--ink4); cursor: default; }
+.spin { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: sp .7s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+
+.toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 10px; background: var(--ink); color: #fff; font-weight: 500; animation: pop .3s var(--ease); }
+
+.enter { animation: rise .45s var(--ease); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 860px) {
+  .work { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; }
+  .chat { border-right: 0; border-bottom: 1px solid var(--line); }
+  .thread { max-height: 45vh; }
+  .foot { position: sticky; bottom: 0; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand"><img src="../img/wayfinder-logo.svg" width="26" height="26" alt="">Wayfinder</span>
+  <span class="grow"></span>
+  <button class="icon-btn" data-act="reset" title="Nueva búsqueda" aria-label="Nueva búsqueda" hidden id="reset"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</header>
+<main id="app"></main>
+
+<script>
+// Prototipo de la primera interfaz de Buscar: el prompt inicial y la conversación con la IA que va proponiendo los filtros.
+// La IA es simulada con reglas (tema de ejemplo: separación de fuentes musicales).
+const I = {
+  send: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  check: '<path d="M5 12l5 5 9-10"/>'
+};
+const ic = (n, s = 16) => `<svg class="ic" viewBox="0 0 24 24" style="width:${s}px;height:${s}px" aria-hidden="true">${I[n]}</svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const EXAMPLES = [
+  '¿Qué arquitecturas de aprendizaje profundo separan mejor las fuentes musicales?',
+  'Separación de voz y batería con Transformers',
+  'Métodos de desmezcla musical de los últimos 3 años'
+];
+const YEARS = [2024, 2021, 2016];
+const LANGS = ['EN', 'ES', 'PT'];
+const TYPES = ['Revista', 'Conferencia', 'Tesis', 'Preprint'];
+const SOURCES = ['Semantic Scholar', 'IEEE Xplore', 'Google Scholar', 'Scopus', 'arXiv'];
+const QUICK = [
+  ['Solo 2024–2026', 'solo de 2024 en adelante'],
+  ['Añadir español', 'incluye papers en español'],
+  ['Incluir tesis', 'incluye tesis'],
+  ['Sin speech enhancement', 'sin speech enhancement'],
+  ['Añadir Demucs', 'añade Demucs'],
+  ['Añadir arXiv', 'busca también en arXiv']
+];
+
+const blank = () => ({
+  started: false, busy: false, searching: false,
+  turns: [], // { who:'u', text } | { who:'ai', diff:[], prop:null|{k,name,terms,state}, snap }
+  f: { concepts: [], not: [], from: 2021, lang: ['EN'], type: ['Revista', 'Conferencia'], src: ['Semantic Scholar', 'IEEE Xplore', 'Google Scholar'] },
+  fresh: new Set(), chg: new Set(), adding: null, used: new Set(), seen: 0, cardIn: false
+});
+let st = blank();
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+// ---------- IA simulada ----------
+const TERM_RULES = [
+  [/fuentes musicales|desmezcla|demix|separaci[oó]n musical|music source/i, 'Tema', ['music source separation', 'music demixing']],
+  [/\bstems?\b/i, 'Tema', ['stem separation']],
+  [/\bvoz\b|vocal/i, 'Tema', ['vocal separation']],
+  [/bater[ií]a|drums?/i, 'Tema', ['drum separation']],
+  [/aprendizaje profundo|deep learning|redes? neuronal/i, 'Método', ['deep learning', 'neural network']],
+  [/transformers?/i, 'Método', ['transformer*']],
+  [/u-?net/i, 'Método', ['U-Net']],
+  [/demucs/i, 'Método', ['Demucs']],
+  [/roformer/i, 'Método', ['RoFormer']],
+  [/difusi[oó]n|diffusion/i, 'Método', ['diffusion model']],
+  [/convolucional|cnn/i, 'Método', ['convolutional']]
+];
+function concept(name) {
+  let c = st.f.concepts.find((x) => x.name === name);
+  if (!c) { c = { name, terms: [] }; st.f.concepts.push(c); }
+  return c;
+}
+function addTerm(name, t, diff) {
+  const c = concept(name);
+  if (c.terms.some((x) => x.toLowerCase() === t.toLowerCase())) return;
+  c.terms.push(t); st.fresh.add(name + ':' + t); st.chg.add(name);
+  diff.push({ k: 'add', row: name, v: t });
+}
+function setOn(key, v, on, diff, row) {
+  const arr = st.f[key], has = arr.includes(v);
+  if (on === has) return;
+  st.f[key] = on ? arr.concat(v) : arr.filter((x) => x !== v);
+  st.chg.add(row); if (on) st.fresh.add(row + ':' + v);
+  diff.push({ k: on ? 'add' : 'rm', row, v });
+}
+function think(text) {
+  const diff = [], first = !st.turns.some((t) => t.who === 'ai');
+  let prop = null;
+  const low = text.toLowerCase();
+
+  // exclusiones: «sin X», «excluye X», «no quiero X»
+  const ex = low.match(/(?:\bsin\b|exclu\w*|no quiero|quita\w*)\s+(.+)$/i);
+  const body = ex ? low.slice(0, ex.index) : low;
+  if (ex) ex[1].split(/,| y /).map((s) => s.trim().replace(/[?.!]+$/, '')).filter(Boolean).forEach((t) => {
+    if (!st.f.not.includes(t)) { st.f.not.push(t); st.fresh.add('Excluir:' + t); st.chg.add('Excluir'); diff.push({ k: 'add', row: 'Excluir', v: t }); }
+  });
+  TERM_RULES.forEach(([re, row, terms]) => { if (re.test(body)) terms.forEach((t) => addTerm(row, t, diff)); });
+
+  // años
+  const n = low.match(/[uú]ltimos?\s+(\d+)\s+a[ñn]os/), y = low.match(/(?:desde|de)\s+(20\d\d)/);
+  const from = n ? 2026 - parseInt(n[1], 10) : y ? parseInt(y[1], 10) : /reciente/.test(low) ? 2024 : null;
+  if (from && from !== st.f.from) { st.f.from = from; st.chg.add('Años'); st.fresh.add('Años:' + from); diff.push({ k: 'set', row: 'Años', v: `${from}–2026` }); }
+  if (/espa[ñn]ol/.test(low)) setOn('lang', 'ES', true, diff, 'Idioma');
+  if (/portugu/.test(low)) setOn('lang', 'PT', true, diff, 'Idioma');
+  if (/solo (en )?ingl[eé]s/.test(low)) { setOn('lang', 'ES', false, diff, 'Idioma'); setOn('lang', 'PT', false, diff, 'Idioma'); }
+  if (/tesis/.test(low)) setOn('type', 'Tesis', true, diff, 'Tipo');
+  if (/preprint/.test(low)) setOn('type', 'Preprint', true, diff, 'Tipo');
+  if (/arxiv/.test(low)) { setOn('src', 'arXiv', true, diff, 'Fuentes'); setOn('type', 'Preprint', true, diff, 'Tipo'); }
+  if (/scopus/.test(low)) setOn('src', 'Scopus', true, diff, 'Fuentes');
+
+  // primera vuelta: siempre hay un tema y un método, y el alcance por defecto se muestra como propuesta ya aplicada
+  if (first) {
+    if (!st.f.concepts.some((c) => c.name === 'Tema')) ['music source separation', 'music demixing'].forEach((t) => addTerm('Tema', t, diff));
+    if (!st.f.concepts.some((c) => c.name === 'Método')) ['deep learning', 'neural network'].forEach((t) => addTerm('Método', t, diff));
+    st.f.concepts.sort((a, b) => ['Tema', 'Método'].indexOf(a.name) - ['Tema', 'Método'].indexOf(b.name));
+    if (!from) diff.push({ k: 'set', row: 'Años', v: `${st.f.from}–2026` });
+    st.chg = new Set(); // primera vuelta: todo es nuevo, no se resalta ninguna fila
+  }
+  if (/mejor|compar|m[eé]trica|sdr|musdb|benchmark|rendimiento/.test(low) && !st.f.concepts.some((c) => c.name === 'Evaluación'))
+    prop = { name: 'Evaluación', terms: ['SDR', 'MUSDB18', 'benchmark'], state: 'open' };
+
+  // sin cambios reconocidos: la frase se propone como término del tema
+  if (!diff.length && !prop) {
+    const t = text.replace(/^(añade|agrega|incluye|busca)\s+/i, '').replace(/[?.!¿¡]/g, '').trim();
+    if (t) prop = { name: 'Tema', terms: [t], state: 'open' };
+  }
+  return { diff, prop };
+}
+
+function send(text) {
+  text = text.trim();
+  if (!text || st.busy) return;
+  const q = QUICK.find(([, t]) => t === text); if (q) st.used.add(q[0]);
+  st.started = true; st.busy = true; st.fresh = new Set(); st.chg = new Set();
+  const snap = clone(st.f);
+  st.turns.push({ who: 'u', text });
+  render();
+  setTimeout(() => {
+    const { diff, prop } = think(text);
+    st.turns.push({ who: 'ai', diff, prop, snap });
+    st.busy = false;
+    render();
+    const c = document.querySelector('.chat textarea'); if (c) c.focus();
+  }, 650 + Math.random() * 450);
+}
+
+// ---------- estimación ----------
+function estimate() {
+  const f = st.f, cs = f.concepts.filter((c) => c.terms.length);
+  if (!cs.length || !f.src.length || !f.lang.length || !f.type.length) return 0;
+  let n = 260;
+  cs.forEach((c, i) => { n *= i === 0 ? 1 + 0.35 * (c.terms.length - 1) : 0.62 + 0.12 * c.terms.length; });
+  n *= Math.pow(0.93, f.not.length);
+  n *= (2026 - f.from + 1) / 6;
+  n *= f.lang.reduce((s, l) => s + ({ EN: 0.86, ES: 0.08, PT: 0.06 }[l]), 0) / 0.86;
+  n *= f.type.reduce((s, t) => s + ({ Revista: 0.38, Conferencia: 0.5, Tesis: 0.07, Preprint: 0.22 }[t]), 0) / 0.88;
+  n *= 0.55 + 0.15 * f.src.length;
+  return Math.max(1, Math.round(n));
+}
+
+// ---------- vistas ----------
+function startHtml() {
+  return `<section class="start"><div class="start-in enter">
+    <h1>¿Qué quieres investigar?</h1>
+    <form class="composer" data-form>
+      <textarea rows="1" data-box aria-label="Pregunta de investigación"></textarea>
+      <button class="send" aria-label="Enviar" disabled>${ic('send', 18)}</button>
+    </form>
+    <div class="examples">${EXAMPLES.map((e) => `<button class="ex" data-act="ex" data-v="${esc(e)}">${esc(e)}</button>`).join('')}</div>
+  </div></section>`;
+}
+const dChip = (d) => d.k === 'rm' ? `<span class="d d-rm"><b>${esc(d.row)}</b>${esc(d.v)}</span>`
+  : `<span class="d ${d.k === 'add' ? 'd-add' : ''}"><b>${esc(d.row)}</b>${d.k === 'add' ? '+ ' : ''}${esc(d.v)}</span>`;
+// los cambios de una vuelta se agrupan por fila: «Tema + a · b»
+function groupDiff(diff) {
+  const out = [];
+  diff.forEach((d) => { const g = out.find((x) => x.row === d.row && x.k === d.k); if (g) g.v += ' · ' + d.v; else out.push(Object.assign({}, d)); });
+  return out;
+}
+function aiHtml(t, i, last) {
+  const en = i >= st.seen ? ' enter' : '';
+  const p = t.prop;
+  const propHtml = !p ? '' : p.state === 'open'
+    ? `<div class="prop" role="group" aria-label="Propuesta"><span class="prop-k">${esc(p.name)}</span>${p.terms.map((x) => `<span class="d">${esc(x)}</span>`).join('')}
+        <span class="grow"></span><button class="btn pri" data-act="accept" data-i="${i}">${ic('check', 14)}Añadir</button><button class="btn quiet" data-act="ignore" data-i="${i}">Ignorar</button></div>`
+    : p.state === 'ok' ? `<div class="diff">${dChip({ k: 'add', row: p.name, v: p.terms.join(' · ') })}</div>` : '';
+  const undo = last && (t.diff.length || (p && p.state === 'ok'))
+    ? `<div class="ai-tools"><button class="btn quiet" data-act="undo" data-i="${i}">${ic('undo', 14)}Deshacer</button></div>` : '';
+  const undone = t.undone ? '<span class="done-tag">Deshecho</span>' : '';
+  return `<div class="msg-ai${en}${t.undone ? ' undone' : ''}"><span class="ai-av">${ic('spark', 16)}</span><div class="ai-body">
+    ${t.diff.length ? `<div class="diff">${groupDiff(t.diff).map(dChip).join('')}</div>` : ''}
+    ${propHtml}${undone || undo}
+  </div></div>`;
+}
+function threadHtml() {
+  const lastAi = st.turns.map((t) => t.who).lastIndexOf('ai');
+  return st.turns.map((t, i) => t.who === 'u'
+    ? `<div class="msg-u${i >= st.seen ? ' enter' : ''}">${esc(t.text)}</div>`
+    : aiHtml(t, i, i === lastAi && !t.undone)).join('')
+    + (st.busy ? `<div class="msg-ai"><span class="ai-av">${ic('spark', 16)}</span><span class="typing" aria-label="Pensando"><i></i><i></i><i></i></span></div>` : '');
+}
+function quickHtml() {
+  if (st.busy) return '';
+  const left = QUICK.filter(([l]) => !st.used.has(l)).slice(0, 3);
+  return left.length ? `<div class="quick">${left.map(([l, t]) => `<button class="qr" data-act="quick" data-v="${esc(t)}">${esc(l)}</button>`).join('')}</div>` : '';
+}
+
+function chip(row, t, cls = '') {
+  return `<span class="chip ${cls}${st.fresh.has(row + ':' + t) ? ' new' : ''}">${esc(t)}<button class="x" data-act="rm" data-row="${esc(row)}" data-v="${esc(t)}" aria-label="Quitar ${esc(t)}">${ic('x', 12)}</button></span>`;
+}
+function adder(row) {
+  return st.adding === row
+    ? `<input class="add-in" data-add="${esc(row)}" aria-label="Añadir a ${esc(row)}" autocomplete="off">`
+    : `<button class="add" data-act="adding" data-row="${esc(row)}" aria-label="Añadir a ${esc(row)}">${ic('plus', 14)}</button>`;
+}
+const rowCls = (r) => 'row' + (st.chg.has(r) ? ' chg' : '');
+function termRow(name, terms, op, cls) {
+  return `<div class="${rowCls(name)}"><span class="row-k">${op ? `<span class="op">${op}</span>` : ''}${esc(name)}</span>
+    <div class="chips">${terms.map((t) => chip(name, t, cls)).join('<span class="or">o</span>')}${adder(name)}</div></div>`;
+}
+function tgRow(name, key, opts, label = (x) => x) {
+  return `<div class="${rowCls(name)}"><span class="row-k">${esc(name)}</span><div class="chips">
+    ${opts.map((o) => { const on = key === 'from' ? st.f.from === o : st.f[key].includes(o);
+      return `<button class="tg${on ? ' on' : ''}${on && st.fresh.has(name + ':' + o) ? ' new' : ''}" aria-pressed="${on}" data-act="tg" data-k="${key}" data-row="${esc(name)}" data-v="${o}">${esc(label(o))}</button>`; }).join('')}
+  </div></div>`;
+}
+function panelHtml() {
+  const cs = st.f.concepts, n = estimate(), years = YEARS.includes(st.f.from) ? YEARS
+    // un año pedido a la IA reemplaza a la opción más cercana: la fila no crece
+    : YEARS.map((y) => (y === YEARS.reduce((m, x) => (Math.abs(x - st.f.from) < Math.abs(m - st.f.from) ? x : m)) ? st.f.from : y));
+  return `<div class="panel"><div class="panel-sc"><div class="card${st.cardIn ? '' : ' enter'}">
+    <section class="sec" aria-label="Consulta"><h2 class="sec-k">Consulta</h2>
+      ${cs.map((c, i) => termRow(c.name, c.terms, i ? 'AND' : '')).join('')}
+      ${termRow('Excluir', st.f.not, 'NOT', 'not')}
+    </section>
+    <section class="sec" aria-label="Alcance"><h2 class="sec-k">Alcance</h2>
+      ${tgRow('Años', 'from', years, (y) => `${y}–2026`)}
+      ${tgRow('Idioma', 'lang', LANGS)}
+      ${tgRow('Tipo', 'type', TYPES)}
+      ${tgRow('Fuentes', 'src', SOURCES)}
+    </section>
+  </div></div>
+  <div class="foot">
+    <span class="est" aria-live="polite">≈ <strong data-n>${n.toLocaleString('es')}</strong> papers</span>
+    <button class="go" data-act="go" ${!n || st.busy || st.searching ? 'disabled' : ''}>${st.searching ? '<span class="spin"></span>Buscando…' : `${ic('search', 18)}Buscar papers`}</button>
+  </div></div>`;
+}
+function workHtml() {
+  return `<section class="work">
+    <aside class="chat" aria-label="Conversación">
+      <div class="thread" aria-live="polite">${threadHtml()}</div>
+      ${quickHtml()}
+      <form class="composer" data-form>
+        <textarea rows="1" data-box aria-label="Afinar la búsqueda" placeholder="Afinar…" ${st.busy ? 'disabled' : ''}></textarea>
+        <button class="send" aria-label="Enviar" disabled>${ic('send', 18)}</button>
+      </form>
+    </aside>
+    ${panelHtml()}
+  </section>`;
+}
+
+const app = document.getElementById('app');
+function render() {
+  const keep = document.querySelector('[data-box]'), draft = keep && keep.value;
+  app.innerHTML = st.started ? workHtml() : startHtml();
+  document.getElementById('reset').hidden = !st.started;
+  const th = app.querySelector('.thread'); if (th) th.scrollTop = th.scrollHeight;
+  // lo ya mostrado no se vuelve a animar
+  st.seen = st.turns.length; if (st.started && !st.busy) st.cardIn = true;
+  const box = app.querySelector('[data-box]');
+  if (box && draft && !st.busy) { box.value = draft; sync(box); }
+  const ai = app.querySelector('[data-add]'); if (ai) ai.focus();
+}
+function sync(box) {
+  box.style.height = 'auto'; box.style.height = box.scrollHeight + 'px';
+  box.closest('form').querySelector('.send').disabled = !box.value.trim();
+}
+
+// ---------- eventos ----------
+app.addEventListener('input', (e) => { if (e.target.matches('[data-box]')) sync(e.target); });
+app.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const box = e.target.querySelector('[data-box]'), v = box.value; box.value = ''; send(v);
+});
+app.addEventListener('keydown', (e) => {
+  if (e.target.matches('[data-box]') && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.target.form.requestSubmit(); }
+  if (e.target.matches('[data-add]')) {
+    if (e.key === 'Escape') { st.adding = null; render(); }
+    if (e.key === 'Enter') {
+      const row = e.target.dataset.add, v = e.target.value.trim();
+      st.adding = null; st.fresh = new Set(); st.chg = new Set();
+      if (v) { if (row === 'Excluir') { if (!st.f.not.includes(v)) st.f.not.push(v); } else addTerm(row, v, []); st.fresh.add(row + ':' + v); }
+      render();
+    }
+  }
+});
+app.addEventListener('focusout', (e) => {
+  if (e.target.matches('[data-add]') && !e.target.value.trim()) setTimeout(() => { if (st.adding) { st.adding = null; render(); } }, 120);
+});
+app.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act, d = b.dataset;
+  if (a === 'ex' || a === 'quick') send(d.v);
+  else if (a === 'rm') {
+    st.fresh = new Set(); st.chg = new Set();
+    if (d.row === 'Excluir') st.f.not = st.f.not.filter((x) => x !== d.v);
+    else { const c = st.f.concepts.find((x) => x.name === d.row); c.terms = c.terms.filter((x) => x !== d.v);
+      if (!c.terms.length && !['Tema', 'Método'].includes(c.name)) st.f.concepts = st.f.concepts.filter((x) => x !== c); }
+    render();
+  } else if (a === 'adding') { st.adding = d.row; render(); }
+  else if (a === 'tg') {
+    st.fresh = new Set(); st.chg = new Set();
+    if (d.k === 'from') st.f.from = parseInt(d.v, 10);
+    else { const arr = st.f[d.k]; st.f[d.k] = arr.includes(d.v) ? arr.filter((x) => x !== d.v) : arr.concat(d.v); }
+    render();
+  } else if (a === 'accept' || a === 'ignore') {
+    const t = st.turns[+d.i]; st.fresh = new Set(); st.chg = new Set();
+    if (a === 'accept') { t.prop.terms.forEach((x) => addTerm(t.prop.name, x, [])); t.prop.state = 'ok'; } else t.prop.state = 'no';
+    render();
+  } else if (a === 'undo') {
+    const t = st.turns[+d.i]; st.f = clone(t.snap); t.undone = true; st.fresh = new Set(); st.chg = new Set(); render();
+  } else if (a === 'go') {
+    st.searching = true; render();
+    setTimeout(() => {
+      st.searching = false; render();
+      const n = document.createElement('div'); n.className = 'toast'; n.innerHTML = `${ic('check', 16)}${estimate().toLocaleString('es')} papers`;
+      document.body.appendChild(n); setTimeout(() => n.remove(), 2200);
+    }, 1400);
+  }
+});
+document.getElementById('reset').addEventListener('click', () => { st = blank(); render(); app.querySelector('[data-box]').focus(); });
+render();
+</script>
+</body>
+</html>
