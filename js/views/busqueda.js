@@ -46,7 +46,7 @@ const listOf = (xs) => (xs.length < 2 ? xs[0] : xs.slice(0, -1).join(', ') + ' y
 // Cabecera: una sola cifra principal (los resultados de esta búsqueda) y el resto en texto. Los conteos por estado
 // viven en Avance; los atajos se muestran en la fila activa (8.8), no aquí.
 function render() {
-  const st = S(), c = counts(), total = st.qN || 206;
+  const st = S(), c = counts(), total = st.qN || RESULTS.length;
   const tabs = [{ id: 'all', label: `Todas las fuentes (${total})` }].concat(SOURCES.filter((s) => st.fuentes[s.id] && s.n).map((s) => ({ id: s.id, label: `${s.name} (${s.n})` })));
   if (!tabs.some((t) => t.id === local.tab)) local.tab = 'all';
   const list = rows();

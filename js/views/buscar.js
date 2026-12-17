@@ -3,6 +3,7 @@
 //   · Después: resultados existentes; Explorar y Evaluar siguen usando la navegación de la SPA.
 import { store, S } from '../store.js';
 import resultados from './busqueda.js';
+import { TOPIC_ID, setTopic } from '../data.js';
 
 let root = null, qEl = null, rEl = null, mode = null, proposalFrame = null, proposalMessage = null;
 
@@ -10,7 +11,7 @@ function mountProposal() {
   if (proposalFrame) return;
   proposalFrame = document.createElement('iframe');
   proposalFrame.title = 'Buscar con IA';
-  proposalFrame.src = 'propuestas/buscar-ia.html?integrate=1';
+  proposalFrame.src = `propuestas/buscar-ia.html?integrate=1&tema=${encodeURIComponent(TOPIC_ID)}`;
   proposalFrame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:#F6F5F2;';
   proposalFrame.setAttribute('loading', 'eager');
   qEl.replaceChildren(proposalFrame);
@@ -55,9 +56,19 @@ export default {
     qEl = el.querySelector('#b-q');
     rEl = el.querySelector('#b-r');
     mode = null;
+    // Mensajes de la conversación: pregunta escrita, cambio de tema y búsqueda lanzada
     proposalMessage = (event) => {
-      if (event.source !== proposalFrame?.contentWindow || event.data?.type !== 'wayfinder-search') return;
-      store.update((st) => { st.ui.searched = true; st.ui.qOpen = false; });
+      if (event.source !== proposalFrame?.contentWindow) return;
+      const m = event.data || {};
+      if (m.type === 'wayfinder-question' && m.text) store.update((st) => { st.question = String(m.text); st.ui.asked = true; });
+      else if (m.type === 'wayfinder-topic' && m.id) setTopic(m.id);
+      else if (m.type === 'wayfinder-search') {
+        const n = Math.max(1, Math.round(+m.n || 0));
+        store.update((st) => {
+          st.ui.searched = true; st.ui.qOpen = false; st.qN = n;
+          st.searchLog.push({ when: 'hoy', t: `Búsqueda v${st.searchLog.length + 1} · ${m.src || 3} fuentes`, n: String(n) });
+        });
+      }
     };
     window.addEventListener('message', proposalMessage);
     layout();

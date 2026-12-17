@@ -4,7 +4,7 @@
 //   · Panel derecho: ficha resumida + control de decisión compartido + «Crear mapa desde aquí» (cualquier nodo).
 //   · Pie: guardar todos los nuevos para evaluar (versión por lote del mismo control).
 import { store, S, P, yMin, colOf, nodeState, relOf, routeOf, isSeed, readable, isFoundational, analyze, counts } from '../store.js';
-import { ROUTES, MAP } from '../data.js';
+import { ROUTES, MAP, INITIAL_SEEDS } from '../data.js';
 import { Graph, zoomControls, bindZoomControls } from '../canvas.js';
 import { icon, esc, glyph, toast, STATE_LABEL } from '../ui.js';
 import { fichaMini, decisionHtml, onDecision, closeDecisionMenu, dc, typing, stepBtn, savedWhere, avisarGuardado } from '../shared.js';
@@ -223,6 +223,14 @@ function paintGraph(fit) {
   drawGuides();
 }
 
+// Sin semilla pedida: la última explorada, si no el guardado más citado y, si aún no hay nada, la semilla del tema
+function firstSeed() {
+  const st = S();
+  if (st.seeds.length) return st.seeds[st.seeds.length - 1].id;
+  const saved = Object.keys(st.col).filter((id) => P[id]).sort((a, b) => P[b].cit - P[a].cit);
+  return saved[0] || INITIAL_SEEDS[0].id;
+}
+
 function exploreSeed(id, from) {
   if (!isSeed(id)) store.update((st) => { st.seeds.push({ id, parent: st.origin[id] ? seedParent(id) : (from && from !== id ? from : 'root'), date: '23 nov' }); st.ui.mapSeed = id; });
   else store.update((st) => { st.ui.mapSeed = id; });
@@ -301,7 +309,7 @@ export default {
     el.addEventListener('focusout', () => { cvEl.dataset.hl = ''; });
     el.addEventListener('pointerleave', () => { cvEl.dataset.hl = ''; });
     el.addEventListener('click', (ev) => { const t = ev.target.closest('[data-act]'); if (t && el.contains(t)) { ev.preventDefault(); onAct(t.dataset.act, t.dataset); } });
-    const seed = params.seed && P[params.seed] ? params.seed : (S().ui.mapSeed && P[S().ui.mapSeed] ? S().ui.mapSeed : S().seeds[0].id);
+    const seed = params.seed && P[params.seed] ? params.seed : (S().ui.mapSeed && P[S().ui.mapSeed] ? S().ui.mapSeed : firstSeed());
     requestAnimationFrame(() => { if (root) setSeed(seed, params.from === 'zoomin'); });
     local.seed = seed; local.sel = seed;
   },
