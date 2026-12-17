@@ -6,6 +6,9 @@
 <title>Wayfinder · Buscar con la IA</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<script>
+if (new URLSearchParams(location.search).get('integrate') === '1') document.documentElement.classList.add('integrated-host');
+</script>
 <style>
 /* Tokens de Wayfinder v4.1 (css/styles.css): neutros piedra y el violeta del logo como único acento */
 :root {
@@ -17,6 +20,9 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body { font: 14px/1.45 Inter, system-ui, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+.integrated-host .top { display: none; }
+.integrated-host .start { min-height: 100%; }
+.integrated-host .work { height: 100%; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--v500); outline-offset: 2px; }
@@ -452,6 +458,9 @@ app.addEventListener('click', (e) => {
       st.searching = false; render();
       const n = document.createElement('div'); n.className = 'toast'; n.innerHTML = `${ic('check', 16)}${estimate().toLocaleString('es')} papers`;
       document.body.appendChild(n); setTimeout(() => n.remove(), 2200);
+      if (new URLSearchParams(location.search).get('integrate') === '1' && window.parent !== window) {
+        window.parent.postMessage({ type: 'wayfinder-search' }, location.origin);
+      }
     }, 1400);
   }
 });
