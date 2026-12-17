@@ -46,12 +46,16 @@ button { cursor: pointer; }
 .composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 10px 10px 16px; background: #fff; border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 8px 24px rgba(28,27,25,.06); }
 .composer:focus-within { border-color: var(--v500); box-shadow: 0 0 0 3px var(--v100); }
 .composer textarea { flex: 1; border: 0; outline: 0; resize: none; background: transparent; padding: 7px 0; max-height: 160px; overflow: hidden; }
-.start .composer textarea { font-size: 17px; }
+.start .composer textarea { font-size: 17px; min-height: calc(2.9em + 14px); }   /* dos líneas: caben las preguntas del placeholder */
+.start .composer textarea::placeholder { color: var(--ink4); }
 .send { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border: 0; border-radius: 10px; background: var(--v700); color: #fff; }
 .send:hover { background: var(--v900); }
 .send:disabled { background: var(--raised); color: var(--ink4); cursor: default; }
 .examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .ex { border: 1px solid var(--line2); background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 13px; color: var(--ink2); text-align: left; }
+.ex-more { flex-basis: 100%; margin-top: 2px; border: 0; background: none; padding: 2px 4px; font-size: 12.5px; color: var(--v700); text-decoration: underline; text-underline-offset: 3px; }
+.ex-more:hover { color: var(--v900); }
+.examples-k { margin: 6px 0 -8px; font-size: 12.5px; color: var(--ink4); text-align: center; }
 .ex:hover { border-color: var(--v300); background: var(--v50); color: var(--v700); }
 
 /* ---------- 1 · conversación + filtros ---------- */
@@ -145,9 +149,21 @@ button { cursor: pointer; }
 </header>
 <main id="app"></main>
 
-<script>
+<script type="module">
 // Prototipo de la primera interfaz de Buscar: el prompt inicial y la conversación con la IA que va proponiendo los filtros.
-// La IA es simulada con reglas (tema de ejemplo: separación de fuentes musicales).
+// La IA es simulada con reglas que salen del paquete del tema activo (js/topics/): sus términos, exclusiones y ejemplos.
+// Debajo del prompt hay una burbuja por tema de ejemplo; elegir otro tema cambia el tema de la app y sigue la conversación.
+import { TOPICS, DEFAULT_TOPIC } from '../js/topics/index.js';
+
+const PARAMS = new URLSearchParams(location.search);
+const INTEGRATED = PARAMS.get('integrate') === '1' && window.parent !== window;
+const TKEY = 'wayfinder-tema', PENDING_KEY = 'wayfinder-buscar-ia-pending';
+const TID = (() => {
+  let id = PARAMS.get('tema');
+  if (!TOPICS[id]) { try { id = localStorage.getItem(TKEY); } catch (e) { /* sin almacenamiento */ } }
+  return TOPICS[id] ? id : DEFAULT_TOPIC;
+})();
+const T = TOPICS[TID];
 const I = {
   send: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -160,23 +176,47 @@ const I = {
 const ic = (n, s = 16) => `<svg class="ic" viewBox="0 0 24 24" style="width:${s}px;height:${s}px" aria-hidden="true">${I[n]}</svg>`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-const EXAMPLES = [
-  '¿Qué arquitecturas de aprendizaje profundo separan mejor las fuentes musicales?',
-  'Separación de voz y batería con Transformers',
-  'Métodos de desmezcla musical de los últimos 3 años'
-];
+// Burbujas de inicio: un tema de ejemplo cada una (envían la pregunta de ese tema)
+const TOPIC_PILLS = Object.values(TOPICS).map((t) => ({ id: t.id, name: t.name, area: t.area, q: t.question }));
+const PILLS_SHOWN = 4;          // el resto aparece con «Ver más»
+let allPills = false;
 const YEARS = [2024, 2021, 2016];
 const LANGS = ['EN', 'ES', 'PT'];
 const TYPES = ['Revista', 'Conferencia', 'Tesis', 'Preprint'];
 const SOURCES = ['Semantic Scholar', 'IEEE Xplore', 'Google Scholar', 'Scopus', 'arXiv'];
+
+// Vocabulario del tema activo: nombres de los bloques, reglas de términos, exclusiones y atajos
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const EX = T.examples;
+const namesOf = (ex) => ex.concepts.map((c, i) => c.name || (i ? 'Método' : 'Tema'));
+const BASE = namesOf(EX[0]);
+const ORDER = BASE.slice();
+const TERM_RULES = [];
+const ruleFor = (re, row, t) => { if (!TERM_RULES.some((r) => r[2][0].toLowerCase() === t.toLowerCase())) TERM_RULES.push([re, row, [t]]); };
+T.rules.forEach((r) => ruleFor(r.re, BASE[r.c] || BASE[0], r.t));
+EX.forEach((e) => e.suggest.forEach(([t, b]) => { if (b === '0' || b === '1') ruleFor(new RegExp(`(^|[^\\w])${reEsc(t.replace(/\*$/, ''))}`, 'i'), BASE[+b] || BASE[0], t); }));
+const EVAL_RE = /\bmejor(es)?\b|compar\w*|rendimiento|desempe[nñ]o|eficac\w*|precisi[oó]n|m[eé]trica|benchmark/i;
+const outTerm = (s) => { const k = Object.keys(T.out).find((x) => s.includes(x.toLowerCase())); return k ? T.out[k] : s; };
+const firstOf = (bucket) => (EX.flatMap((e) => e.suggest).find(([, b]) => b === bucket) || [])[0];
 const QUICK = [
   ['Solo 2024–2026', 'solo de 2024 en adelante'],
   ['Añadir español', 'incluye papers en español'],
-  ['Incluir tesis', 'incluye tesis'],
-  ['Sin speech enhancement', 'sin speech enhancement'],
-  ['Añadir Demucs', 'añade Demucs'],
-  ['Añadir arXiv', 'busca también en arXiv']
-];
+  ['Incluir tesis', 'incluye tesis']
+].concat(firstOf('not') ? [[`Sin ${firstOf('not')}`, `sin ${firstOf('not')}`]] : [])
+  .concat(firstOf('1') ? [[`Añadir ${firstOf('1')}`, `añade ${firstOf('1')}`]] : [])
+  .concat([['Añadir arXiv', 'busca también en arXiv']]);
+
+// ¿De qué tema habla un texto libre? Se mira el vocabulario propio de cada tema (bloque del tema y reglas del tema).
+function topicOf(text) {
+  let best = null, bestN = 0;
+  Object.values(TOPICS).forEach((t) => {
+    let n = 0;
+    t.rules.forEach((r) => { if (r.c === 0 && new RegExp(r.re.source, 'i').test(text)) n += 2; });
+    t.keyTerms.forEach(([re, cls]) => { if (cls === 'c1' && new RegExp(re.source, 'i').test(text)) n += 2; });
+    if (n > bestN) { bestN = n; best = t.id; }
+  });
+  return best;
+}
 
 const blank = () => ({
   started: false, busy: false, searching: false,
@@ -188,7 +228,7 @@ const IA_SESSION_KEY = 'wayfinder-buscar-ia-session';
 function restoreSession() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(IA_SESSION_KEY));
-    if (!saved || !saved.f) return null;
+    if (!saved || !saved.f || saved.tema !== TID) return null;
     const st = blank();
     Object.assign(st, saved);
     st.fresh = new Set(saved.fresh || []);
@@ -204,19 +244,6 @@ let st = restoreSession() || blank();
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 // ---------- IA simulada ----------
-const TERM_RULES = [
-  [/fuentes musicales|desmezcla|demix|separaci[oó]n musical|music source/i, 'Tema', ['music source separation', 'music demixing']],
-  [/\bstems?\b/i, 'Tema', ['stem separation']],
-  [/\bvoz\b|vocal/i, 'Tema', ['vocal separation']],
-  [/bater[ií]a|drums?/i, 'Tema', ['drum separation']],
-  [/aprendizaje profundo|deep learning|redes? neuronal/i, 'Método', ['deep learning', 'neural network']],
-  [/transformers?/i, 'Método', ['transformer*']],
-  [/u-?net/i, 'Método', ['U-Net']],
-  [/demucs/i, 'Método', ['Demucs']],
-  [/roformer/i, 'Método', ['RoFormer']],
-  [/difusi[oó]n|diffusion/i, 'Método', ['diffusion model']],
-  [/convolucional|cnn/i, 'Método', ['convolutional']]
-];
 function concept(name) {
   let c = st.f.concepts.find((x) => x.name === name);
   if (!c) { c = { name, terms: [] }; st.f.concepts.push(c); }
@@ -243,9 +270,15 @@ function think(text) {
   // exclusiones: «sin X», «excluye X», «no quiero X»
   const ex = low.match(/(?:\bsin\b|exclu\w*|no quiero|quita\w*)\s+(.+)$/i);
   const body = ex ? low.slice(0, ex.index) : low;
-  if (ex) ex[1].split(/,| y /).map((s) => s.trim().replace(/[?.!]+$/, '')).filter(Boolean).forEach((t) => {
-    if (!st.f.not.includes(t)) { st.f.not.push(t); st.fresh.add('Excluir:' + t); st.chg.add('Excluir'); diff.push({ k: 'add', row: 'Excluir', v: t }); }
-  });
+  const addNot = (t) => { if (!st.f.not.includes(t)) { st.f.not.push(t); st.fresh.add('Excluir:' + t); st.chg.add('Excluir'); diff.push({ k: 'add', row: 'Excluir', v: t }); } };
+  if (ex) ex[1].split(/,| y /).map((s) => s.trim().replace(/^(la|las|el|los)\s+/, '').replace(/[?.!]+$/, '')).filter(Boolean).forEach((t) => addNot(outTerm(t)));
+  // pregunta de ejemplo del tema: sus bloques y exclusiones tal cual
+  const exm = first && EX.find((e) => e.q.toLowerCase() === low.trim());
+  if (exm) {
+    const names = namesOf(exm);
+    exm.concepts.forEach((c, i) => { names[i] && !ORDER.includes(names[i]) && ORDER.push(names[i]); c.terms.forEach((t) => addTerm(names[i], t, diff)); });
+    exm.extraNot.forEach(addNot);
+  }
   TERM_RULES.forEach(([re, row, terms]) => { if (re.test(body)) terms.forEach((t) => addTerm(row, t, diff)); });
 
   // años
@@ -262,26 +295,41 @@ function think(text) {
 
   // primera vuelta: siempre hay un tema y un método, y el alcance por defecto se muestra como propuesta ya aplicada
   if (first) {
-    if (!st.f.concepts.some((c) => c.name === 'Tema')) ['music source separation', 'music demixing'].forEach((t) => addTerm('Tema', t, diff));
-    if (!st.f.concepts.some((c) => c.name === 'Método')) ['deep learning', 'neural network'].forEach((t) => addTerm('Método', t, diff));
-    st.f.concepts.sort((a, b) => ['Tema', 'Método'].indexOf(a.name) - ['Tema', 'Método'].indexOf(b.name));
+    const base = EX[0].concepts;
+    BASE.forEach((name, i) => { if (!st.f.concepts.some((c) => c.name === name && c.terms.length)) base[i].terms.slice(0, 2).forEach((t) => addTerm(name, t, diff)); });
+    (T.outOn || Object.keys(T.out)).forEach((k) => addNot(T.out[k]));
+    st.f.concepts = st.f.concepts.filter((c) => c.terms.length);
+    st.f.concepts.sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
     if (!from) diff.push({ k: 'set', row: 'Años', v: `${st.f.from}–2026` });
     st.chg = new Set(); // primera vuelta: todo es nuevo, no se resalta ninguna fila
   }
-  if (/mejor|compar|m[eé]trica|sdr|musdb|benchmark|rendimiento/.test(low) && !st.f.concepts.some((c) => c.name === 'Evaluación'))
-    prop = { name: 'Evaluación', terms: ['SDR', 'MUSDB18', 'benchmark'], state: 'open' };
+  if (EVAL_RE.test(low) && T.evalTerms && !st.f.concepts.some((c) => c.name === 'Evaluación'))
+    prop = { name: 'Evaluación', terms: T.evalTerms.slice(), state: 'open' };
 
   // sin cambios reconocidos: la frase se propone como término del tema
   if (!diff.length && !prop) {
     const t = text.replace(/^(añade|agrega|incluye|busca)\s+/i, '').replace(/[?.!¿¡]/g, '').trim();
-    if (t) prop = { name: 'Tema', terms: [t], state: 'open' };
+    if (t) prop = { name: BASE[0], terms: [t], state: 'open' };
   }
   return { diff, prop };
 }
 
-function send(text) {
+const post = (m) => { if (INTEGRATED) window.parent.postMessage(m, location.origin); };
+// Cambiar de tema: la pregunta queda pendiente y se envía al volver a cargar con el tema nuevo
+function switchTopic(id, text) {
+  try { sessionStorage.setItem(PENDING_KEY, text); sessionStorage.removeItem(IA_SESSION_KEY); } catch (e) { /* sin almacenamiento */ }
+  if (INTEGRATED) { post({ type: 'wayfinder-topic', id }); return; }
+  try { localStorage.setItem(TKEY, id); } catch (e) { /* ignorar */ }
+  const u = new URL(location.href); u.searchParams.set('tema', id); location.replace(u.href);
+}
+function send(text, pinned) {
   text = text.trim();
   if (!text || st.busy) return;
+  if (!st.started) {
+    const tid = pinned ? TID : topicOf(text);
+    if (tid && tid !== TID) { switchTopic(tid, text); return; }
+    post({ type: 'wayfinder-question', text });
+  }
   const q = QUICK.find(([, t]) => t === text); if (q) st.used.add(q[0]);
   st.started = true; st.busy = true; st.fresh = new Set(); st.chg = new Set();
   const snap = clone(st.f);
@@ -318,7 +366,9 @@ function startHtml() {
       <textarea rows="1" data-box aria-label="Pregunta de investigación"></textarea>
       <button class="send" aria-label="Enviar" disabled>${ic('send', 18)}</button>
     </form>
-    <div class="examples">${EXAMPLES.map((e) => `<button class="ex" data-act="ex" data-v="${esc(e)}">${esc(e)}</button>`).join('')}</div>
+    <p class="examples-k" id="ex-k">O empieza con un tema de ejemplo</p>
+    <div class="examples" role="group" aria-labelledby="ex-k">${(allPills ? TOPIC_PILLS : TOPIC_PILLS.slice(0, PILLS_SHOWN)).map((t) => `<button class="ex" data-act="topic" data-id="${t.id}" data-v="${esc(t.q)}" title="${esc(t.area)} · ${esc(t.q)}">${esc(t.name)}</button>`).join('')}
+      ${TOPIC_PILLS.length > PILLS_SHOWN ? `<button class="ex-more" data-act="morePills" aria-expanded="${allPills}">${allPills ? 'Ver menos' : 'Ver más'}</button>` : ''}</div>
   </div></section>`;
 }
 const dChip = (d) => d.k === 'rm' ? `<span class="d d-rm"><b>${esc(d.row)}</b>${esc(d.v)}</span>`
@@ -412,6 +462,41 @@ function workHtml() {
 }
 
 const app = document.getElementById('app');
+// ---------- placeholder animado de la caja vacía ----------
+// Escribe la pregunta de un tema, la deja 3 s y la borra de atrás hacia adelante (como mantener «Borrar»);
+// luego sigue con la del tema siguiente. Señalar una burbuja salta a su pregunta.
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ph = { cur: null, text: '', mode: 'type', next: null, timer: null };
+const phList = () => (allPills ? TOPIC_PILLS : TOPIC_PILLS.slice(0, PILLS_SHOWN)).map((t) => t.q);
+function phTick() {
+  clearTimeout(ph.timer); ph.timer = null;
+  const box = app.querySelector('.start [data-box]');
+  if (!box) return;                                   // ya empezó la conversación
+  const list = phList();
+  if (!ph.cur) ph.cur = list[0];
+  let delay;
+  if (REDUCED) {                                      // sin animación: la pregunta completa, una cada 4 s
+    if (ph.next) { ph.cur = ph.next; ph.next = null; } else if (ph.text) ph.cur = list[(list.indexOf(ph.cur) + 1) % list.length];
+    ph.text = ph.cur; delay = 4000;
+  } else if (ph.mode === 'type') {
+    if (ph.text.length < ph.cur.length) { ph.text = ph.cur.slice(0, ph.text.length + 1); delay = 20 + Math.random() * 30; }   // 1.5× más rápido que la primera versión
+    else { ph.mode = 'del'; delay = 3000; }
+  } else if (ph.text.length) { ph.text = ph.text.slice(0, -1); delay = 14; }
+  else {
+    ph.cur = ph.next || list[(list.indexOf(ph.cur) + 1) % list.length];
+    ph.next = null; ph.mode = 'type'; delay = 400;
+  }
+  box.placeholder = ph.text;
+  ph.timer = setTimeout(phTick, delay);
+}
+function phJump(q) {
+  if (!q || (q === ph.cur && ph.mode === 'type') || q === ph.next) return;
+  if (q === ph.cur && ph.mode === 'del' && ph.text.length === q.length) return;   // ya está escrita y en pausa
+  ph.next = q; ph.mode = 'del'; phTick();
+}
+app.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.ex'); if (b) phJump(b.dataset.v); });
+app.addEventListener('focusin', (e) => { if (e.target.matches('.ex')) phJump(e.target.dataset.v); });
+
 function render() {
   const keep = document.querySelector('[data-box]'), draft = keep && keep.value;
   app.innerHTML = st.started ? workHtml() : startHtml();
@@ -422,9 +507,10 @@ function render() {
   const box = app.querySelector('[data-box]');
   if (box && draft && !st.busy) { box.value = draft; sync(box); }
   const ai = app.querySelector('[data-add]'); if (ai) ai.focus();
+  if (!st.started) { const b = app.querySelector('.start [data-box]'); if (b) b.placeholder = ph.text; if (!ph.timer) phTick(); }
   try {
     sessionStorage.setItem(IA_SESSION_KEY, JSON.stringify({
-      started: st.started, turns: st.turns, f: st.f,
+      tema: TID, started: st.started, turns: st.turns, f: st.f,
       fresh: Array.from(st.fresh), chg: Array.from(st.chg), used: Array.from(st.used),
       seen: st.seen, cardIn: st.cardIn
     }));
@@ -459,12 +545,18 @@ app.addEventListener('focusout', (e) => {
 app.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, d = b.dataset;
-  if (a === 'ex' || a === 'quick') send(d.v);
+  if (a === 'quick') send(d.v);
+  else if (a === 'morePills') {
+    allPills = !allPills; render();
+    const next = allPills ? app.querySelectorAll('.ex')[PILLS_SHOWN] : app.querySelector('.ex-more');
+    if (next) next.focus();
+  }
+  else if (a === 'topic') { if (d.id === TID) send(d.v, true); else switchTopic(d.id, d.v); }
   else if (a === 'rm') {
     st.fresh = new Set(); st.chg = new Set();
     if (d.row === 'Excluir') st.f.not = st.f.not.filter((x) => x !== d.v);
     else { const c = st.f.concepts.find((x) => x.name === d.row); c.terms = c.terms.filter((x) => x !== d.v);
-      if (!c.terms.length && !['Tema', 'Método'].includes(c.name)) st.f.concepts = st.f.concepts.filter((x) => x !== c); }
+      if (!c.terms.length && !BASE.includes(c.name)) st.f.concepts = st.f.concepts.filter((x) => x !== c); }
     render();
   } else if (a === 'adding') { st.adding = d.row; render(); }
   else if (a === 'tg') {
@@ -484,9 +576,7 @@ app.addEventListener('click', (e) => {
       st.searching = false; render();
       const n = document.createElement('div'); n.className = 'toast'; n.innerHTML = `${ic('check', 16)}${estimate().toLocaleString('es')} papers`;
       document.body.appendChild(n); setTimeout(() => n.remove(), 2200);
-      if (new URLSearchParams(location.search).get('integrate') === '1' && window.parent !== window) {
-        window.parent.postMessage({ type: 'wayfinder-search' }, location.origin);
-      }
+      post({ type: 'wayfinder-search', n: estimate(), src: st.f.src.length });
     }, 1400);
   }
 });
@@ -497,6 +587,11 @@ document.getElementById('reset').addEventListener('click', () => {
   app.querySelector('[data-box]').focus();
 });
 render();
+// pregunta pendiente de un cambio de tema (burbuja de otro tema o texto libre que habla de otro tema)
+try {
+  const pending = sessionStorage.getItem(PENDING_KEY);
+  if (pending) { sessionStorage.removeItem(PENDING_KEY); if (!st.started) send(pending, true); }
+} catch (e) { /* sin almacenamiento de sesión */ }
 </script>
 </body>
 </html>

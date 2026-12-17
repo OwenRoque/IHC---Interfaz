@@ -7,7 +7,7 @@ const ALCANCE0 = () => ({ yr: '5', found: true, lang: { EN: true, ES: true }, ty
 
 export function initial() {
   return {
-    question: D.QUESTION,
+    question: '',                       // la escribe el tesista en Buscar (barra superior vacía hasta entonces)
     alcance: ALCANCE0(),
     alcBase: ALCANCE0(),                // último alcance revisado por el asesor (para listar qué cambió)
     alcRev: 'ok',                       // ok | changed | sent
@@ -20,25 +20,27 @@ export function initial() {
     },
     fuentes: { S: true, I: true, G: true, C: false, A: false },
     terms: Object.assign({}, D.INITIAL.terms),
-    results: Object.assign({}, D.INITIAL_RESULTS),
+    results: {},
     access: Object.assign({}, D.INITIAL.access),          // locked | asked | found | none
-    col: Object.assign({}, D.INITIAL_COL),
-    origin: Object.assign({}, D.INITIAL_ORIGIN),
-    seeds: D.INITIAL_SEEDS.map((s) => Object.assign({}, s)),
-    notes: Object.assign({}, D.PRESET_NOTES),
+    // La colección empieza vacía: guardados, semillas y notas salen de las decisiones del tesista
+    col: {},
+    origin: {},
+    seeds: [],
+    notes: {},
     noteMine: {},
     ov: {}, alcOv: {}, exc: {}, just: {},
     q: { cols: D.DEFAULT_COLS.slice(), defs: {}, custom: {}, ext: {}, dirty: {}, n: 0, saved: { resp: true, arq: true, datos: true, cal: true, lim: true } },
-    duds: Object.assign({}, D.INITIAL.duds),         // id → sent | resp:inc | resp:des (asesor)
-    advLog: D.INITIAL.advLog.map((x) => Object.assign({}, x)),
-    qSig: null, qHist: [], qN: 206,     // firma de la consulta buscada, versiones anteriores y resultados
+    duds: {},                           // id → sent | resp:inc | resp:des (asesor)
+    advLog: [],                         // resueltos con el asesor
+    qSig: null, qHist: [], qN: 0,       // firma de la consulta buscada, versiones anteriores y resultados
+    searchLog: [],                      // bitácora de Avance: una entrada por búsqueda lanzada
     sugHidden: {},
     watch: true,
     flowSaved: true,
     pos: { map: {}, tree: {}, sel: {} },
     // Evaluar: fase (saved → loading → ready), criterios en texto libre, papers evaluados por la IA y decisiones
     ev: { crit: null, phase: 'saved', ids: [], load: null, dec: {}, orig: {}, res: {}, pdf: {}, hist: [], finished: false },
-    ui: { lecView: 'ficha', lecTab: 'pre', lecCur: D.INITIAL.lecCur, mapSeed: D.INITIAL.mapSeed, searched: false, qOpen: false }
+    ui: { lecView: 'ficha', lecTab: 'pre', lecCur: null, mapSeed: null, asked: false, searched: false, qOpen: false }
   };
 }
 
@@ -68,7 +70,7 @@ export function readable(id) { const a = S().access[id]; return !a || a === 'fou
 export function colOf(id) { return S().col[id] || null; }
 export function idsWith(k) { return Object.keys(S().col).filter((id) => S().col[id] === k && (k !== 'pre' || readable(id))); }
 export function counts() {
-  const c = { inc: idsWith('inc').length + D.EXTRA.inc, dud: idsWith('dud').length, des: idsWith('des').length + D.EXTRA.des, pre: idsWith('pre').length };
+  const c = { inc: idsWith('inc').length, dud: idsWith('dud').length, des: idsWith('des').length, pre: idsWith('pre').length };
   c.read = c.inc + c.dud + c.des; c.total = c.read + c.pre;
   return c;
 }
@@ -136,7 +138,9 @@ export function isSeed(id) { return S().seeds.some((s) => s.id === id); }
 
 // Motivos de descarte (los del ejemplo + los modelados)
 export function discardReasons() {
-  const r = { Tema: 6, Tipo: 5, 'Año': 4, Calidad: 3, Idioma: 2 };
+  const r = {};
+  // descartes al revisar resultados (Buscar) y al leer (Evaluar)
+  Object.values(S().results).forEach((v) => { const m = /^des:(.+)$/.exec(v || ''); if (m) r[m[1]] = (r[m[1]] || 0) + 1; });
   idsWith('des').forEach((id) => { const m = /·\s*([^:]+):/.exec(S().notes[id] || ''); const k = m ? m[1].trim() : 'Tema'; r[k] = (r[k] || 0) + 1; });
   return r;
 }

@@ -28,7 +28,8 @@ const T = TOPICS[TOPIC_ID];
 export const TOPIC = T.name;
 export const TOPIC_AREA = T.area;
 export const QUESTION = T.question;
-export const STORE_KEY = T.storeKey || `wayfinder-v4-demo-1:${T.id}`;
+// v5: la demo empieza vacía (sin pregunta, papers ni bitácora) y se llena con lo que hace el tesista
+export const STORE_KEY = `wayfinder-v5:${T.id}`;
 export const TOPIC_LIST = Object.values(TOPICS).map((t) => ({ id: t.id, area: t.area, name: t.name, question: t.question }));
 
 // Cambia de tema: lo recuerda, actualiza ?tema= si la URL lo trae (sesiones de eye tracking) y recarga en Buscar

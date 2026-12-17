@@ -4,7 +4,7 @@
 //   E4 · Avance: embudo + bitácora (barra superior)
 //   E7 · Asesor: alcance y dudosos por enviar, respuestas y resueltos (barra superior)
 import { store, S, P, analyze, alcanceOf, isFoundational, counts, idsWith, discardReasons, sinTexto, readable, relOf, advResponses, advToSend, advWaiting, colOf } from './store.js';
-import { documentFor, EXTRA, SEARCH_LOG, AREA_TERMS, TERM_GAIN, LOG_VERSIONS } from './data.js';
+import { documentFor } from './data.js';
 import { icon, esc, glyph, toast, download, STATE_LABEL, dbBadge, flyTo, bump } from './ui.js';
 import { alcDiff } from './query.js';
 
@@ -207,15 +207,16 @@ export function fichaMini(id, o = {}) {
 // ======================================================================
 export function funnel() {
   const st = S(), c = counts();
+  // Todo sale de lo que hizo el tesista: lo encontrado en sus búsquedas y mapas, lo guardado, leído e incluido
   const mapsFound = st.seeds.reduce((n, s) => n + [...new Set([].concat(...Object.values(relOf(s.id))))].length, 0);
   const expanded = Object.keys(st.origin).filter((id) => st.origin[id] !== 'base').length;
-  return { found: EXTRA.found + mapsFound, unique: 206 + expanded, saved: c.total + sinTexto().length, read: c.read, inc: c.inc, c };
+  const searched = st.searchLog.length ? st.qN : 0;
+  return { found: searched + mapsFound, unique: searched + expanded, saved: c.total + sinTexto().length, read: c.read, inc: c.inc, c };
 }
 export function avanceHtml() {
   const st = S(), f = funnel(), r = discardReasons();
   const rows = [['Encontrados', f.found, 'var(--line2)'], ['Únicos', f.unique, 'var(--line2)'], ['Guardados', f.saved, 'var(--ink4)'], ['Leídos', f.read, 'var(--ink4)'], ['Incluidos', f.inc, 'var(--v700)']];
-  const versions = LOG_VERSIONS.slice()
-    .concat(st.qHist.map((h, i) => ({ when: 'hoy', t: `v${3 + i} · consulta actualizada`, n: i === st.qHist.length - 1 ? String(st.qN) : '' })));
+  const versions = st.searchLog;
   const seeds = st.seeds.map((s) => {
     const gain = Object.keys(st.origin).filter((id) => st.origin[id] === s.id).length;
     const fresh = [...new Set([].concat(...Object.values(relOf(s.id))))].filter((x) => x !== s.id && !st.col[x]).length;
@@ -225,9 +226,10 @@ export function avanceHtml() {
       <button type="button" class="btn btn-sm" data-tact="csv" title="Conteos, motivos y decisiones">${icon('download', 13)}CSV</button>
       <button type="button" class="icon-btn ghost" data-tact="close" aria-label="Cerrar">${icon('x', 15, 2.4)}</button></div>
     <div class="pan-b">
-      ${rows.map(([l, n, col]) => `<div class="fun"><span>${l}</span><span class="fun-t"><span style="width:${Math.max(3, n / rows[0][1] * 100).toFixed(1)}%;background:${col}"></span></span><strong>${n}</strong></div>`).join('')}
+      ${!versions.length && !st.seeds.length && !f.saved ? `<p class="muted" style="margin:0;font-size:13px">Aún no hay búsquedas. Aquí verás cuántos papers encontraste, guardaste, leíste e incluiste, y la bitácora de lo que hiciste.</p>` : `
+      ${rows.map(([l, n, col]) => `<div class="fun"><span>${l}</span><span class="fun-t"><span style="width:${Math.max(3, n / Math.max(1, ...rows.map((x) => x[1])) * 100).toFixed(1)}%;background:${col}"></span></span><strong>${n}</strong></div>`).join('')}
       <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--ink2);padding-top:4px">${glyph('des', 11)}Descartes:
-        ${Object.keys(r).sort((a, b) => r[b] - r[a]).map((k) => `<strong>${esc(k)} ${r[k]}</strong>`).join(' · ')}</div>
+        ${Object.keys(r).length ? Object.keys(r).sort((a, b) => r[b] - r[a]).map((k) => `<strong>${esc(k)} ${r[k]}</strong>`).join(' · ') : 'ninguno'}</div>
       <div class="pan-k">Bitácora</div>
       <div>
         ${versions.map((v) => `<div class="log-li"><span class="d"></span><span class="when">${v.when}</span><span class="grow">${esc(v.t)}</span>${v.n ? `<strong>${v.n}</strong>` : ''}
@@ -235,7 +237,7 @@ export function avanceHtml() {
         ${seeds.map((s) => `<div class="log-li"><span class="d" style="background:var(--ink)"></span><span class="when">${esc(s.when)}</span><a class="grow" href="#/explorar?seed=${s.id}" data-tact="close">Semilla ${esc(P[s.id].short)}</a>${s.done ? '<strong style="color:var(--ok)">0 ✓</strong>' : `<strong>+${s.gain}</strong>`}</div>`).join('')}
         ${sinTexto().map((id) => `<div class="log-li"><span class="d" style="background:var(--amber)"></span><span class="when">hoy</span><span class="grow">Sin texto · ${esc(P[id].short)}</span>
           ${st.access[id] === 'asked' ? `<span class="muted" style="font-size:12px">${icon('mail', 12)} pedido</span>` : `<button type="button" class="btn btn-sm" data-tact="ask" data-id="${id}">Pedir al autor</button><button type="button" class="btn btn-sm" data-tact="find" data-id="${id}">Título exacto</button>`}</div>`).join('')}
-      </div>
+      </div>`}
       <button type="button" class="btn btn-sm" style="align-self:flex-start;margin-top:4px;${st.watch ? 'background:var(--v100);border-color:var(--v300);color:var(--v700)' : ''}" data-tact="watch" aria-pressed="${st.watch}">${icon('alert', 13)}${st.watch ? 'Aviso de trabajos nuevos · activo' : 'Avisar de trabajos nuevos'}</button>
     </div>`;
 }
@@ -257,11 +259,11 @@ export function asesorHtml() {
       <div class="pan-k">Por enviar</div>
       ${st.alcRev === 'changed' ? `<div class="log-li"><span class="d" style="background:var(--amber)"></span><span class="grow"><strong>Alcance</strong> · ${esc(diff.join(' · ') || 'cambios')}</span><button type="button" class="btn btn-sm" data-tact="alcUndo" title="Volver al alcance aprobado">${icon('undo', 12)}Deshacer</button></div>` : ''}
       ${send.map((id) => `<div class="log-li">${glyph('dud', 12)}<a class="grow" href="#/evaluar?id=${id}" data-tact="close">${esc(P[id].short)}</a><span class="muted" style="font-size:12px">${esc(why(id))}</span></div>`).join('')}
-      ${nSend ? `<button type="button" class="btn btn-primary" style="align-self:flex-end" data-tact="advSend">${icon('send', 14)}Enviar ${nSend} al asesor</button>` : '<span class="muted" style="font-size:12px">Nada por enviar</span>'}
+      ${nSend ? `<button type="button" class="btn btn-primary" style="align-self:flex-end" data-tact="advSend">${icon('send', 14)}Enviar ${nSend} al asesor</button>` : '<span class="muted" style="font-size:12px">Nada por enviar. Los papers que marques como Dudosos en Evaluar y los cambios de alcance aparecerán aquí.</span>'}
       ${wait.length || st.alcRev === 'sent' ? `<div class="pan-k">Esperando respuesta</div>
         ${st.alcRev === 'sent' ? `<div class="log-li"><span class="d" style="background:var(--slate)"></span><span class="grow">Alcance</span>${icon('clock', 13, 2.4)}</div>` : ''}
         ${wait.map((id) => `<div class="log-li">${glyph('dud', 12)}<span class="grow">${esc(P[id].short)}</span>${icon('clock', 13, 2.4)}</div>`).join('')}` : ''}
-      <div class="pan-k">Resueltos</div>
+      ${st.advLog.length ? '<div class="pan-k">Resueltos</div>' : ''}
       ${st.advLog.slice().reverse().map((x) => `<div class="log-li" style="color:var(--ink3)"><span class="d" style="background:var(--ok)"></span><span class="grow">${esc(x.t)}</span><span style="font-size:12px">${esc(x.d)}</span></div>`).join('')}
     </div>`;
 }

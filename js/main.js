@@ -28,17 +28,21 @@ const ctx = { navigate };
 
 function renderTop(name) {
   const c = counts(), f = funnel(), st = S(), nb = advBadge(), alcPend = st.alcRev === 'changed';
+  // La barra se llena a medida que avanza el flujo: el tema y la pregunta cuando el tesista pregunta,
+  // «encontrados» tras la primera búsqueda, «guardados» e «incluidos» cuando hay alguno.
+  const asked = !!st.question && (st.ui.asked || st.ui.searched);
+  const navItems = [['found', '#/buscar', f.found, 'encontrados', '', st.ui.searched || f.found > 0], ['saved', '#/evaluar', f.saved, 'guardados', ' data-bump="saved"', f.saved > 0], ['inc', '#/evaluar?paso=cierre', f.inc, 'incluidos', '', f.inc > 0]].filter((x) => x[5]);
   top.innerHTML = `
     <a class="brand" href="#/buscar" title="Wayfinder"><img src="img/wayfinder-logo.svg" alt="" width="34" height="27"><span>Wayfinder</span></a>
     <span class="vsep" aria-hidden="true"></span>
-    <a class="topic" href="#/buscar?q=1" title="${esc(TOPIC_AREA)} · ${esc(TOPIC)} — pregunta y alcance">
+    ${asked ? `<a class="topic" href="#/buscar?q=1" title="${esc(TOPIC_AREA)} · ${esc(TOPIC)} — pregunta y alcance">
       <span class="topic-name"><span class="topic-t">${esc(TOPIC)}</span>${icon('chev', 12, 2.6)}</span>
       <span class="topic-q">${esc(st.question)}</span>
-    </a>
+    </a>` : ''}
     <span class="grow"></span>
-    <nav class="pnav" aria-label="Tus papers">
-      ${[['found', '#/buscar', f.found, 'encontrados', ''], ['saved', '#/evaluar', f.saved, 'guardados', ' data-bump="saved"'], ['inc', '#/evaluar?paso=cierre', f.inc, 'incluidos', '']].map(([k, href, n, label, bmp], i) => `${i ? '<span class="sep" aria-hidden="true">›</span>' : ''}<a href="${href}" aria-label="${n} ${label}${k === 'saved' && c.pre ? `, ${c.pre} por leer` : ''}" class="${navOn(name) === k ? 'on' : ''}"${navOn(name) === k ? ' aria-current="page"' : ''}${k === 'saved' ? ' data-fly-to="evaluar"' : ''}><b${bmp}>${n}</b>${label}${k === 'saved' && c.pre ? `<span class="badge badge-pre" data-bump="pre" title="${c.pre} por leer">${glyph('pre', 11)}${c.pre}</span>` : ''}</a>`).join('')}
-    </nav>
+    ${navItems.length ? `<nav class="pnav" aria-label="Tus papers">
+      ${navItems.map(([k, href, n, label, bmp], i) => `${i ? '<span class="sep" aria-hidden="true">›</span>' : ''}<a href="${href}" aria-label="${n} ${label}${k === 'saved' && c.pre ? `, ${c.pre} por leer` : ''}" class="${navOn(name) === k ? 'on' : ''}"${navOn(name) === k ? ' aria-current="page"' : ''}${k === 'saved' ? ' data-fly-to="evaluar"' : ''}><b${bmp}>${n}</b>${label}${k === 'saved' && c.pre ? `<span class="badge badge-pre" data-bump="pre" title="${c.pre} por leer">${glyph('pre', 11)}${c.pre}</span>` : ''}</a>`).join('')}
+    </nav>` : ''}
     <span class="top-wrap">
       <button type="button" class="icon-btn top-ico" data-tact="pop" data-v="avance" aria-expanded="${pop === 'avance'}" aria-haspopup="dialog" title="Avance y bitácora" aria-label="Avance y bitácora">${icon('clock', 17)}</button>
       ${pop === 'avance' ? `<div class="top-pop" role="dialog" aria-label="Avance" data-aoi="Panel · Avance">${avanceHtml()}</div>` : ''}
@@ -54,6 +58,7 @@ function renderTop(name) {
 top.addEventListener('click', (ev) => {
   if (ev.target.closest('#reset')) {
     pop = null; store.reset();
+    try { sessionStorage.removeItem('wayfinder-buscar-ia-session'); sessionStorage.removeItem('wayfinder-buscar-ia-pending'); } catch (e) { /* ignorar */ }
     toast('Datos de ejemplo reiniciados', { icon: 'replay', ms: 3000 });
     navigate('#/buscar'); return;
   }
