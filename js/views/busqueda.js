@@ -58,6 +58,7 @@ function render() {
         <button type="button" class="lnk" data-act="dups" aria-expanded="${local.dups}">${EXTRA.dups} duplicados unidos</button>
         <span title="${esc(keys)}">${icon('check', 14)}Aparecen tus ${KEY_PAPERS.length} papers clave</span>
       </p>
+      <button type="button" class="btn btn-sm" data-act="volverBuscar">${icon('undo', 14)}Volver a buscar</button>
       <span class="grow"></span>
       <label class="sel"><span class="sr">Fuente</span><select data-input="tab" data-focus="res-src" aria-label="Mostrar resultados de">${tabs.map((t) => `<option value="${t.id}"${local.tab === t.id ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>${icon('chev', 14)}</label>
     </div>
@@ -79,6 +80,10 @@ const view = htmlView({
     dups: (d, e, t, v) => { local.dups = !local.dups; v.paint(); },
     split: (d, e, t, v) => { local.split[d.i] = !local.split[d.i]; v.paint(); },
     toggle: (d, e, t, v) => { local.open = local.open === d.id ? null : d.id; local.cur = +d.i; v.paint(); },
+    volverBuscar: (d, e, t, v) => {
+      store.update((st) => { st.ui.qOpen = true; });
+      v.ctx.navigate('#/buscar?q=1');
+    },
     dec: (d, e, t, v) => onDecision(d, () => v.paint(), { mode: 'res' })
   },
   inputs: {
